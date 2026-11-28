@@ -1,0 +1,78 @@
+# kaeporal cheat sheet
+
+Run the host commands from the repository folder. `just` lists every helper.
+
+## Host: once
+
+1. Install Docker, `just` and Go 1.27.
+2. In Pangolin, make a site and two HTTP resources with SSO off:
+   - `archipelago.<domain>` to `kaeporal-archipelago:38281`
+   - `kaeporal.<domain>` to `kaeporal-files:38282`, with header auth on
+3. Make the secret files. Git ignores them all.
+
+   | File | What goes in it |
+   |---|---|
+   | `host/site/.env` | `PANGOLIN_ENDPOINT`, `SITE_ID` and `SITE_SECRET`, from the site's install page |
+   | `host/files.auth` | `user:password`, the same as the files resource's header auth |
+   | `host/room.env` | `ROOM_PASSWORD`, `ADMIN_PASSWORD` and `ROOM_URL=wss://archipelago.<domain>` |
+
+4. Start the tunnel: `just site-up`. Make sure that Pangolin shows the site as Online.
+5. Make the signing key: `go run ./cmd/kaeporal keygen`. Copy `~/.config/kaeporal/signing.key` into your password
+   manager.
+
+## Host: a new game
+
+1. Put one options file for each player in `host/room/players/<name>.yaml`. Start from
+   `host/archipelago/player.example.yaml`.
+2. Generate and publish the game: `just room-generate`.
+3. For a new player, make an invite: `go run ./cmd/kaeporal invite -files https://kaeporal.<domain> <name>`.
+4. Send the player, privately: `host/invites/<name>.kaeporal-invite`, `kaeporal-windows-x64.exe` from the latest
+   release, and `docs/player-guide.md`.
+
+A new game replaces the old one. The players' kaeporal installs it at their next start.
+
+## Host: each session
+
+| Step | Command |
+|---|---|
+| Start the room and the files | `just room-up` |
+| Play | `./kaeporal-linux-x64` (the first time: add your invite and your `.nup`) |
+| See items and players | `just items`, or `just items-follow` to watch |
+| Stop the room and the files | `just room-down` |
+
+The tunnel stays up between sessions. `just site-down` stops it.
+
+## Host: look at a problem
+
+| What | Command |
+|---|---|
+| The room's full log | `just room-logs` |
+| The tunnel's log and state | `just site-logs`, `just site-status` |
+| The players' logs | `just logs`, then `just log <name>` |
+| Test both routes | `just probe-serve`, then `just probe-check archipelago.<domain> kaeporal.<domain> "$(cat host/files.auth)"` |
+
+## Host: release a new kaeporal
+
+1. Tag the commit and push the tag: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
+2. Wait until the release workflow publishes the release on GitHub.
+3. Check out the tag, then sign: `git checkout vX.Y.Z && just release-versions vX.Y.Z && git checkout main`.
+4. Commit and push the signed file: `git add versions.json && git commit -m "versions vX.Y.Z" && git push`.
+
+To change the Longshot builder or zootr-nx, edit `versions.pins.json`. Then do step 3 and step 4 with the current tag.
+Keep zootr-nx at the same version in `host/archipelago/Dockerfile`: `go test ./...` makes sure of it.
+
+## Guest: the first start
+
+1. Put `kaeporal.exe` and the invite in one folder.
+2. Drag the invite and your `.nup` together onto `kaeporal.exe`.
+3. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
+4. Answer the log question.
+5. Wait 10 to 45 minutes while kaeporal builds the game.
+
+NOTE: Keep the `.nup` where it is. The game reads its files from it.
+
+## Guest: each session
+
+1. Double-click `kaeporal.exe`. The host must start the room first.
+2. Play. Close the game when you stop.
+3. Push Enter to close the kaeporal window.

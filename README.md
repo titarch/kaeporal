@@ -8,7 +8,8 @@ game dump on `kaeporal.exe` once, then only double-clicks it.
 **Nothing from the game leaves a PC.** Each player builds the game from their own dump. Kaeporal never sends a dump, a
 built game or a seed's mod files. This repository holds code, version pins and patches only.
 
-Status: design. The diagrams show the plan. The [open questions](#open-questions) list what we did not test yet.
+Quick reference: [docs/cheatsheet.md](docs/cheatsheet.md) for the host and the guest, and
+[docs/player-guide.md](docs/player-guide.md) for the guest's first start.
 
 ## The parts
 
