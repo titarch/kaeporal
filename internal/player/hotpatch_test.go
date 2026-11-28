@@ -83,12 +83,43 @@ func TestOptionalFrameSitesRetiresWhenFixedUpstream(t *testing.T) {
 
 func TestCarriedTree(t *testing.T) {
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "sources", "abc"), 0o755)
-	os.WriteFile(filepath.Join(dir, "sources", "abc", "VERSION"), nil, 0o644)
-	if got, err := carriedTree(dir); err != nil || filepath.Base(got) != "abc" {
-		t.Errorf("got %q %v", got, err)
+	mk := func(hash, version string, complete bool) {
+		d := filepath.Join(dir, "sources", hash)
+		os.MkdirAll(d, 0o755)
+		os.WriteFile(filepath.Join(d, "VERSION"), []byte(version+"\n"), 0o644)
+		if complete {
+			os.WriteFile(filepath.Join(d, ".complete"), nil, 0o644)
+		}
 	}
-	if _, err := carriedTree(t.TempDir()); err == nil {
+	mk("old", "nightly-1", true)
+	mk("new", "nightly-2", true)
+	mk("half.part-9", "nightly-3", false)
+	if got, err := carriedTree(dir, "nightly-1"); err != nil || filepath.Base(got) != "old" {
+		t.Errorf("rolled-back pin: got %q %v", got, err)
+	}
+	if _, err := carriedTree(dir, "nightly-3"); err == nil {
+		t.Error("took an incomplete unpack")
+	}
+	if _, err := carriedTree(t.TempDir(), "nightly-1"); err == nil {
 		t.Error("found a tree in an empty cache")
+	}
+}
+
+func TestOptionalFrameSitesRetiresWhenFileMoved(t *testing.T) {
+	_, tree := fixture(t, sitesFixture)
+	os.Remove(filepath.Join(tree, gameSites))
+	if changed, err := optionalFrameSites(tree); changed || err != nil {
+		t.Errorf("moved locations.toml: %v %v", changed, err)
+	}
+}
+
+func TestReplaceFileKeepsHardLinkedOriginal(t *testing.T) {
+	src, tree := fixture(t, sitesFixture)
+	os.Link(filepath.Join(src, "VERSION"), filepath.Join(tree, "game/sites/.kaeporal-x"))
+	if err := replaceFile(filepath.Join(tree, "game/sites/sites.toml"), []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(src, "VERSION")); string(b) != "nightly\n" {
+		t.Errorf("a hard-linked file changed: %q", b)
 	}
 }

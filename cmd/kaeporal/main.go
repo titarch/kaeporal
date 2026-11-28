@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -79,7 +82,7 @@ func serve(args []string) error {
 		Addr:              *addr,
 		Handler:           files.Mux(os.DirFS(*dir), *logs),
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadTimeout:       5 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
 	}
 	log.Printf("serving %s on %s", *dir, *addr)
@@ -259,11 +262,14 @@ func composeVersions(args []string) error {
 	if !strings.HasPrefix(*tag, "v") {
 		return errors.New("versions: -tag vX.Y.Z")
 	}
+	local, err := localBuild(*tag)
+	if err != nil {
+		return err
+	}
 	if *sums == "" {
 		*sums = releases + "/" + *tag + "/SHA256SUMS"
 	}
 	var raw []byte
-	var err error
 	if strings.Contains(*sums, "://") {
 		raw, err = fetch.Get(context.Background(), *sums, nil, 1<<20)
 	} else {
@@ -281,13 +287,25 @@ func composeVersions(args []string) error {
 		return fmt.Errorf("%s: %w", *pinsPath, err)
 	}
 	serial := 1
-	if cur, err := os.ReadFile(*current); err == nil {
+	if *current != "" {
+		cur, err := os.ReadFile(*current)
+		if err != nil {
+			return fmt.Errorf("%w (for the very first versions.json, pass -current \"\")", err)
+		}
 		var prev manifest.Versions
-		if _, body, ok := strings.Cut(string(cur), "\n"); ok && json.Unmarshal([]byte(body), &prev) == nil {
-			serial = prev.Serial + 1
+		_, body, ok := strings.Cut(string(cur), "\n")
+		if !ok || json.Unmarshal([]byte(body), &prev) != nil {
+			return fmt.Errorf("%s: cannot read its serial", *current)
+		}
+		serial = prev.Serial + 1
+	}
+	sumsOf := manifest.ParseSums(string(raw))
+	for name, sum := range local {
+		if sumsOf[name] != sum {
+			return fmt.Errorf("%s: the release's SHA-256 %q differs from a local build's %s: do not sign it", name, sumsOf[name], sum)
 		}
 	}
-	v, err := manifest.Compose(pins, *tag, releases, manifest.ParseSums(string(raw)), serial)
+	v, err := manifest.Compose(pins, *tag, releases, sumsOf, serial)
 	if err != nil {
 		return err
 	}
@@ -300,4 +318,50 @@ func composeVersions(args []string) error {
 	}
 	fmt.Printf("wrote %s: kaeporal %s, Longshot %s, zootr %s, serial %d\n", *out, v.Kaeporal.Version, v.Longshot.Version, v.Zootr.Version, v.Serial)
 	return nil
+}
+
+// localBuild builds the release binaries of tag from this checkout, which must be tag's commit with no change, with
+// the release's Go version and flags; it returns their SHA-256 by file name.
+func localBuild(tag string) (map[string]string, error) {
+	git := func(args ...string) (string, error) {
+		out, err := exec.Command("git", args...).Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	want, err := git("rev-parse", tag+"^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("no tag %s here: fetch the tags first", tag)
+	}
+	if head, _ := git("rev-parse", "HEAD"); head != want {
+		return nil, fmt.Errorf("check out %s first (git checkout %s)", tag, tag)
+	}
+	if dirty, _ := git("status", "--porcelain", "--untracked-files=no"); dirty != "" {
+		return nil, errors.New("the checkout has changes: commit or stash them first")
+	}
+	out, err := exec.Command("go", "env", "GOVERSION").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "go"+manifest.ReleaseGo {
+		return nil, fmt.Errorf("the release builds with go%s, this PC has %s", manifest.ReleaseGo, strings.TrimSpace(string(out)))
+	}
+	dir, err := os.MkdirTemp("", "kaeporal-release-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	sums := map[string]string{}
+	for _, t := range [][3]string{{"linux", "amd64", "kaeporal-linux-x64"}, {"windows", "amd64", "kaeporal-windows-x64.exe"}} {
+		dst := filepath.Join(dir, t[2])
+		args := append([]string{"build"}, strings.Fields(manifest.ReleaseFlags)...)
+		args = append(args, "-ldflags", manifest.ReleaseLdflags(tag), "-o", dst, "./cmd/kaeporal")
+		cmd := exec.Command("go", args...)
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+t[0], "GOARCH="+t[1])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("local build for %s: %v\n%s", t[0], err, out)
+		}
+		b, err := os.ReadFile(dst)
+		if err != nil {
+			return nil, err
+		}
+		h := sha256.Sum256(b)
+		sums[t[2]] = hex.EncodeToString(h[:])
+	}
+	return sums, nil
 }

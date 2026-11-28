@@ -113,11 +113,13 @@ func Run(ctx context.Context, o Options) (err error) {
 		return fmt.Errorf("the host made this game with zootr %s but versions.json names %s: the host must align them", act.Zootr, v.Zootr.Version)
 	}
 	builderSrc, longshot := os.Getenv("KAEPORAL_BUILDER"), v.Longshot.Version
+	stamp := longshot + "|" + hotpatchSet()
 	if builderSrc != "" {
 		longshot = "override:" + builderSrc
+		stamp = longshot
 	}
 	_, gerr := os.Stat(l.Game())
-	p := Decide(st, v.Zootr.Version, longshot, act.Game, gerr == nil)
+	p := Decide(st, v.Zootr.Version, longshot, stamp, act.Game, gerr == nil)
 	if _, err := os.Stat(l.Zootr()); err != nil {
 		p.Zootr = true
 	}
@@ -147,8 +149,12 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := writeJSON(l.State(), st); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(l.Tree(), "VERSION")); builderSrc == "" && (p.Longshot || err != nil) {
-		if err := r.prepareTree(ctx); err != nil {
+	if _, err := os.Stat(filepath.Join(l.Tree(), "VERSION")); builderSrc == "" && (st.Tree != stamp || err != nil) {
+		if err := r.prepareTree(ctx, v.Longshot.Version); err != nil {
+			return err
+		}
+		st.Tree = stamp
+		if err := writeJSON(l.State(), st); err != nil {
 			return err
 		}
 	}
@@ -166,7 +172,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		if err := r.builder(ctx, "build", "--profile", l.Profile(), "--game", cfg.Dump, "--language", cfg.Language); err != nil {
 			return err
 		}
-		st.Built = longshot
+		st.Built = stamp
 	case p.Update:
 		r.say("rebuilding the game for the new seed")
 		if err := r.builder(ctx, "update", "--profile", l.Profile()); err != nil {
@@ -380,21 +386,23 @@ func (r *runner) builder(ctx context.Context, args ...string) error {
 	return r.exec(ctx, nil, r.Layout.Builder(), args...)
 }
 
-// prepareTree unpacks the builder's sources, mirrors them into kaeporal's tree and applies the hotpatches still needed.
-func (r *runner) prepareTree(ctx context.Context) error {
+// prepareTree unpacks the builder's sources, mirrors them into a new tree, applies the hotpatches still needed, and
+// only then puts the new tree in place: a run stopped half-way leaves the old tree, never a partial one.
+func (r *runner) prepareTree(ctx context.Context, version string) error {
 	l := r.Layout
 	if err := r.exec(ctx, nil, l.Builder(), "sources", "--cache", l.Cache()); err != nil {
 		return fmt.Errorf("unpacking Longshot's sources: %w", err)
 	}
-	src, err := carriedTree(l.Cache())
+	src, err := carriedTree(l.Cache(), version)
 	if err != nil {
 		return err
 	}
-	if err := linkTree(src, l.Tree()); err != nil {
+	next := l.Tree() + ".new"
+	if err := linkTree(src, next); err != nil {
 		return err
 	}
 	for _, h := range hotpatches {
-		changed, err := h.apply(l.Tree())
+		changed, err := h.apply(next)
 		if err != nil {
 			return fmt.Errorf("hotpatch %s: %w", h.name, err)
 		}
@@ -402,7 +410,23 @@ func (r *runner) prepareTree(ctx context.Context) error {
 			r.say("hotpatch applied: %s", h.name)
 		}
 	}
-	return nil
+	if err := os.RemoveAll(l.Tree()); err != nil {
+		return err
+	}
+	return os.Rename(next, l.Tree())
+}
+
+// shaderCache is the shader cache folder the build prepared into (<cache>/shaders/<translator>/<driver>/, the newest),
+// which play would name to the game; "" when there is none yet.
+func shaderCache(cache string) string {
+	dirs, _ := filepath.Glob(filepath.Join(cache, "shaders", "*", "*"))
+	best, bestT := "", int64(0)
+	for _, d := range dirs {
+		if st, err := os.Stat(d); err == nil && st.IsDir() && st.ModTime().UnixNano() > bestT {
+			best, bestT = d, st.ModTime().UnixNano()
+		}
+	}
+	return best
 }
 
 func (r *runner) env() []string {
@@ -479,6 +503,10 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 	// started directly, as `play` does: play's own up-to-date check knows only its carried tree, not the patched one
 	game := exec.CommandContext(ctx, l.Game())
 	game.Env = append(r.env(), "LONGSHOT_PROFILE="+l.Profile(), "HOS_CONTROL="+bridge, "HOS_CONTROL_MEM=rw", "HOS_MODS="+l.Mods())
+	if sc := shaderCache(l.Cache()); sc != "" {
+		// (the shaders the build prepared: without it the game uses its own cache/ and prepares them again)
+		game.Env = append(game.Env, "LONGSHOT_SHADER_CACHE="+sc)
+	}
 	game.Dir = filepath.Dir(l.Game())
 	game.Stdout, game.Stderr = r.log, r.log
 	if err := game.Start(); err != nil {
@@ -638,15 +666,36 @@ func (r *runner) upload(i invite.Invite, logPath string) {
 	fmt.Fprintln(r.Out, "log sent to the host")
 }
 
-// Redact writes the home folder as ~, in both slash styles, so the user name does not leave the PC.
+// Redact writes the home folder as ~ (both slash styles, Rust's doubled backslashes, any letter case), so the user
+// name does not leave the PC.
 func Redact(data []byte) []byte {
 	home, err := os.UserHomeDir()
 	if err != nil || len(home) < 3 {
 		return data
 	}
+	back := strings.ReplaceAll(home, "/", "\\")
 	s := string(data)
-	for _, h := range []string{home, filepath.ToSlash(home), strings.ReplaceAll(home, "/", "\\")} {
-		s = strings.ReplaceAll(s, h, "~")
+	for _, h := range []string{strings.ReplaceAll(back, "\\", "\\\\"), back, filepath.ToSlash(home), home} {
+		s = replaceFold(s, h, "~")
 	}
 	return []byte(s)
+}
+
+// replaceFold replaces old in s whatever its letter case (ASCII); with other letters, exact matches only.
+func replaceFold(s, old, repl string) string {
+	ls, lo := strings.ToLower(s), strings.ToLower(old)
+	if len(ls) != len(s) || len(lo) != len(old) {
+		return strings.ReplaceAll(s, old, repl)
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(ls, lo)
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:i])
+		b.WriteString(repl)
+		s, ls = s[i+len(old):], ls[i+len(old):]
+	}
 }

@@ -89,6 +89,7 @@ type State struct {
 	Zootr    string `json:"zootr"`
 	Longshot string `json:"longshot"`
 	Built    string `json:"built"`
+	Tree     string `json:"tree"`
 	Game     string `json:"game"`
 }
 
@@ -144,11 +145,12 @@ type Plan struct {
 	Zootr, Longshot, Slot, Build, Update bool
 }
 
-// Decide compares the state with the wanted versions and game. built says whether the game folder exists.
-func Decide(st State, zootr, longshot, game string, built bool) Plan {
+// Decide compares the state with the wanted versions and game. stamp names the tree a build must come from (the
+// builder's version and the hotpatches); built says whether the game folder exists.
+func Decide(st State, zootr, longshot, stamp, game string, built bool) Plan {
 	p := Plan{Zootr: st.Zootr != zootr, Longshot: st.Longshot != longshot, Slot: game != "" && st.Game != game}
 	switch {
-	case !built || st.Built != longshot:
+	case !built || st.Built != stamp:
 		p.Build = true
 	case p.Slot:
 		p.Update = true

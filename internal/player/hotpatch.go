@@ -1,6 +1,7 @@
 package player
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,6 +22,15 @@ var hotpatches = []hotpatch{
 	{"optional frame-time sites (zootr-nx hooks f_80706be0's entry)", optionalFrameSites},
 }
 
+// hotpatchSet names the hotpatches this kaeporal applies: a tree or a build made with another set is out of date.
+func hotpatchSet() string {
+	names := make([]string, len(hotpatches))
+	for i, h := range hotpatches {
+		names[i] = h.name
+	}
+	return strings.Join(names, ";")
+}
+
 const gameSites = "game/sites/e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348/locations.toml"
 
 var frameSites = []string{"frame.stepDivide", "frame.stepProbe"}
@@ -34,11 +44,16 @@ func siteBlock(_, name string) *regexp.Regexp {
 func optionalFrameSites(tree string) (bool, error) {
 	sp, lp := filepath.Join(tree, "game/sites/sites.toml"), filepath.Join(tree, gameSites)
 	sites, err := os.ReadFile(sp)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		// (upstream moved the file: nothing this hotpatch knows to change)
+		return false, nil
+	} else if err != nil {
 		return false, err
 	}
 	locs, err := os.ReadFile(lp)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
 		return false, err
 	}
 	s, l, changed := string(sites), string(locs), false
@@ -70,14 +85,25 @@ func optionalFrameSites(tree string) (bool, error) {
 // replaceFile writes a new file in place of p: the tree is hard-linked to the builder's cache, so p's own inode must
 // not be written.
 func replaceFile(p string, data []byte) error {
-	tmp := p + ".kaeporal"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".kaeporal-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
 		return err
 	}
 	if err := os.Remove(p); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	return os.Rename(tmp.Name(), p)
 }
 
 // linkTree mirrors src into dst with hard links, copying a file where a link fails (another volume).
@@ -129,17 +155,18 @@ func copyMode(src, dst string) error {
 	return out.Close()
 }
 
-// carriedTree is the newest unpacked tree in the builder's cache.
-func carriedTree(cache string) (string, error) {
+// carriedTree is the builder's fully unpacked tree (its .complete marker) of release version, in its cache.
+func carriedTree(cache, version string) (string, error) {
 	dirs, _ := filepath.Glob(filepath.Join(cache, "sources", "*", "VERSION"))
-	best, bestT := "", int64(0)
 	for _, v := range dirs {
-		if st, err := os.Stat(v); err == nil && st.ModTime().UnixNano() > bestT {
-			best, bestT = filepath.Dir(v), st.ModTime().UnixNano()
+		dir := filepath.Dir(v)
+		b, err := os.ReadFile(v)
+		if err != nil || strings.TrimSpace(string(b)) != version {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".complete")); err == nil {
+			return dir, nil
 		}
 	}
-	if best == "" {
-		return "", fmt.Errorf("no unpacked Longshot tree in %s", cache)
-	}
-	return best, nil
+	return "", fmt.Errorf("no complete unpacked Longshot %s tree in %s", version, cache)
 }

@@ -110,3 +110,35 @@ func TestUpload(t *testing.T) {
 		t.Errorf("output %q", out.String())
 	}
 }
+
+func TestRedactVariants(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	back := strings.ReplaceAll(home, "/", "\\")
+	in := strings.Join([]string{
+		home + "/a",
+		strings.ToUpper(home) + "/b",
+		back + "\\c",
+		strings.ReplaceAll(back, "\\", "\\\\") + "\\\\d",
+	}, " | ")
+	if out := string(Redact([]byte(in))); strings.Contains(strings.ToLower(out), strings.ToLower(filepath.Base(home))) {
+		t.Errorf("user name left in %q", out)
+	}
+}
+
+func TestReplaceFold(t *testing.T) {
+	if got := replaceFold(`C:\Users\Ab\x c:\users\ab\y`, `C:\Users\Ab`, "~"); got != `~\x ~\y` {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestShaderCache(t *testing.T) {
+	dir := t.TempDir()
+	if shaderCache(dir) != "" {
+		t.Error("found a shader cache in an empty cache")
+	}
+	d := filepath.Join(dir, "shaders", "translator", "driver")
+	os.MkdirAll(d, 0o755)
+	if got := shaderCache(dir); got != d {
+		t.Errorf("got %q", got)
+	}
+}
