@@ -13,11 +13,14 @@ import (
 
 	"github.com/titarch/kaeporal/internal/files"
 	"github.com/titarch/kaeporal/internal/room"
+	"github.com/titarch/kaeporal/internal/sig"
 )
 
 const usage = `usage:
   kaeporal serve   [-dir DIR] [-addr ADDR]     serve DIR read-only (active.json, slot files)
-  kaeporal publish [-games DIR] [-public DIR]  publish the newest game in DIR; needs ROOM_URL, ROOM_PASSWORD, ZNX_VERSION`
+  kaeporal publish [-games DIR] [-public DIR]  publish the newest game in DIR; needs ROOM_URL, ROOM_PASSWORD, ZNX_VERSION
+  kaeporal keygen  [-key FILE]                 make the host's signing key, print its public key
+  kaeporal sign    [-key FILE] FILE            write FILE.sig`
 
 func main() {
 	log.SetFlags(0)
@@ -30,6 +33,10 @@ func main() {
 		err = serve(os.Args[2:])
 	case "publish":
 		err = publish(os.Args[2:])
+	case "keygen":
+		err = keygen(os.Args[2:])
+	case "sign":
+		err = signFile(os.Args[2:])
 	default:
 		err = errors.New(usage)
 	}
@@ -92,4 +99,45 @@ func newest(dir string) (string, error) {
 		}
 	}
 	return best, nil
+}
+
+func defaultKey() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "signing.key"
+	}
+	return filepath.Join(dir, "kaeporal", "signing.key")
+}
+
+func keygen(args []string) error {
+	fl := flag.NewFlagSet("keygen", flag.ExitOnError)
+	key := fl.String("key", defaultKey(), "private key file to create")
+	fl.Parse(args)
+	if err := os.MkdirAll(filepath.Dir(*key), 0o700); err != nil {
+		return err
+	}
+	pub, err := sig.GenerateKey(*key)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("private key: %s (keep it off git, back it up)\npublic key:  %s\n", *key, pub)
+	return nil
+}
+
+func signFile(args []string) error {
+	fl := flag.NewFlagSet("sign", flag.ExitOnError)
+	key := fl.String("key", defaultKey(), "private key file")
+	fl.Parse(args)
+	if fl.NArg() != 1 {
+		return errors.New("sign: one file to sign")
+	}
+	data, err := os.ReadFile(fl.Arg(0))
+	if err != nil {
+		return err
+	}
+	s, err := sig.Sign(*key, data)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(fl.Arg(0)+".sig", []byte(s+"\n"), 0o644)
 }

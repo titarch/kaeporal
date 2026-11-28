@@ -1,0 +1,78 @@
+// Package manifest reads versions.json: the tool versions both players use, signed by the host.
+package manifest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/titarch/kaeporal/internal/fetch"
+	"github.com/titarch/kaeporal/internal/sig"
+)
+
+// URL is where versions.json lives; its signature is at URL + ".sig".
+const URL = "https://raw.githubusercontent.com/titarch/kaeporal/main/versions.json"
+
+// PublicKey checks versions.json. Set by `kaeporal keygen`; the private key never leaves the host's PC.
+const PublicKey = ""
+
+// Asset is one platform's download. Exe is the program's path inside an archive ("" when the file is the program).
+type Asset struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256"`
+	Exe    string `json:"exe,omitempty"`
+}
+
+// Tool is one program's version and its downloads by GOOS ("windows", "linux").
+type Tool struct {
+	Version string           `json:"version"`
+	Assets  map[string]Asset `json:"assets"`
+}
+
+// Versions is versions.json.
+type Versions struct {
+	Version  int  `json:"version"`
+	Kaeporal Tool `json:"kaeporal"`
+	Longshot Tool `json:"longshot"`
+	Zootr    Tool `json:"zootr"`
+}
+
+// For returns the tool's asset for goos.
+func (t Tool) For(goos string) (Asset, error) {
+	a, ok := t.Assets[goos]
+	if !ok || a.URL == "" || len(a.SHA256) != 64 {
+		return a, fmt.Errorf("version %s has no download for %s", t.Version, goos)
+	}
+	return a, nil
+}
+
+// Parse checks data against its signature with key, then decodes it.
+func Parse(data []byte, signature, key string) (Versions, error) {
+	var v Versions
+	if key == "" {
+		return v, fmt.Errorf("this kaeporal has no public key to check versions.json")
+	}
+	if err := sig.Verify(key, data, signature); err != nil {
+		return v, fmt.Errorf("versions.json: %w", err)
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return v, fmt.Errorf("versions.json: %w", err)
+	}
+	if v.Version != 1 {
+		return v, fmt.Errorf("versions.json version %d: update kaeporal", v.Version)
+	}
+	return v, nil
+}
+
+// Fetch downloads versions.json and its signature from url and checks them with key.
+func Fetch(ctx context.Context, url, key string) (Versions, error) {
+	data, err := fetch.Get(ctx, url, nil, 1<<20)
+	if err != nil {
+		return Versions{}, err
+	}
+	s, err := fetch.Get(ctx, url+".sig", nil, 4096)
+	if err != nil {
+		return Versions{}, err
+	}
+	return Parse(data, string(s), key)
+}
