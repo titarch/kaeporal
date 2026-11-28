@@ -1,0 +1,46 @@
+eOtNvx1B1jaxmBQMIZulfC6Rr4LRFNxn9fWq1TB/sJDhG3lQ2ae/AW+DJdarzg4dlrBbfWAZQT1Xk6KGnyc8Bg==
+{
+  "version": 1,
+  "serial": 1,
+  "kaeporal": {
+    "version": "v0.1.0",
+    "assets": {
+      "linux": {
+        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.0/kaeporal-linux-x64",
+        "sha256": "4b15847b35289b6c1fef921ab4cb45af707cc7a3ad4d4e90c603122184e3bd61"
+      },
+      "windows": {
+        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.0/kaeporal-windows-x64.exe",
+        "sha256": "174b7b36f7cc0251d3b8fdc2b519ad2307b72486672ffff3f559bfdfab420e05"
+      }
+    }
+  },
+  "longshot": {
+    "version": "nightly-895-22d0d200",
+    "assets": {
+      "linux": {
+        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/nightly-895-22d0d200/longshot-builder-nightly-895-22d0d200-linux-x64",
+        "sha256": "30ea7472cfa63e0dc24411660be1f46cb1506404b77e84bec55280d4adc000bf"
+      },
+      "windows": {
+        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/nightly-895-22d0d200/longshot-builder-nightly-895-22d0d200-windows-x64.exe",
+        "sha256": "e63ded7c1543cc36e10b5018b9a5de57e3e0e4e2fc88e4035e697d8b683faffd"
+      }
+    }
+  },
+  "zootr": {
+    "version": "v0.17.0",
+    "assets": {
+      "linux": {
+        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.17.0/zootr-linux-x86_64.tar.gz",
+        "sha256": "8803b91a68b18ef636661ceaee31148020105910025dba57c420a72dc4935875",
+        "exe": "zootr"
+      },
+      "windows": {
+        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.17.0/zootr-windows-x86_64.zip",
+        "sha256": "f8cd5ae76aef74e02253554c058bf6ddd83bbcdd66aa8ccdb057a95fbe587f52",
+        "exe": "zootr.exe"
+      }
+    }
+  }
+}
