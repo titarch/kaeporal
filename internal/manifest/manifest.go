@@ -15,7 +15,7 @@ import (
 const URL = "https://raw.githubusercontent.com/titarch/kaeporal/main/versions.json"
 
 // PublicKey checks versions.json. Set by `kaeporal keygen`; the private key never leaves the host's PC.
-const PublicKey = ""
+const PublicKey = "2WbDLQEfjFQOE+0nrjs7795vQAkqJwCS7gUi0TEfkxc="
 
 // Asset is one platform's download. Exe is the program's path inside an archive ("" when the file is the program).
 type Asset struct {
