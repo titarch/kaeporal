@@ -186,8 +186,8 @@ them. `just logs` lists the newest logs, and `just log <player>` shows the newes
 ## Open questions
 
 Tested: `wss://` through Pangolin works, and the room needs no `znx.apworld` (the game carries its data). The
-zootr-nx client itself is not tested yet.
+zootr-nx client connects and sends checks (Linux). zootr-nx v0.17.0 seeds still hook `f_80706be0`, so the hotpatch is
+needed.
 
 
-- Do zootr-nx v0.17.0 seeds still hook `f_80706be0`? The first patch in `patches/` depends on this answer.
 - Does SmartScreen block the unsigned `kaeporal.exe`, or only warn?
