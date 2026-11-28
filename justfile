@@ -117,3 +117,14 @@ up: site-up room-up
 
 # stop everything after a session (the guests' logs need the tunnel until they close their game)
 down: room-down site-down
+
+# restart the current game from scratch: the room's save is kept aside as .apsave.<time>, not deleted
+room-reset:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{compose}} --profile room stop archipelago >/dev/null 2>&1 || true
+    shopt -s nullglob
+    saves=(host/room/games/*.apsave)
+    [ ${#saves[@]} -gt 0 ] || { echo "no room save to reset"; exit 0; }
+    for s in "${saves[@]}"; do mv "$s" "$s.$(date +%Y%m%d-%H%M%S)"; echo "kept aside: $s.$(date +%Y%m%d-%H%M%S)"; done
+    echo "room reset: run 'just room-up' (or 'just up'), and start a new file in the game"

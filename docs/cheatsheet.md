@@ -31,6 +31,9 @@ Run the host commands from the repository folder. `just` lists every helper.
 
 A new game replaces the old one. The players' kaeporal installs it at their next start.
 
+To play the same game again from its start, run `just room-reset`, then `just up`. Every player must also start a new
+file in the game: an old file still holds its checks. The reset keeps the old room save as `.apsave.<time>`.
+
 ## Host: each session
 
 | Step | Command |
