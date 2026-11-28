@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -8,15 +10,25 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/titarch/kaeporal/internal/files"
+	"github.com/titarch/kaeporal/internal/invite"
+	"github.com/titarch/kaeporal/internal/manifest"
+	"github.com/titarch/kaeporal/internal/player"
 	"github.com/titarch/kaeporal/internal/room"
 	"github.com/titarch/kaeporal/internal/sig"
 )
 
+// version is set at build time: -ldflags "-X main.version=v0.1.0"
+var version = "dev"
+
 const usage = `usage:
+  kaeporal [FILE...]                           play: drop the dump (.nup) and the invite on it the first time
+  kaeporal invite  -files URL [-auth FILE] PLAYER  write PLAYER.kaeporal-invite for that player
   kaeporal serve   [-dir DIR] [-addr ADDR]     serve DIR read-only (active.json, slot files)
   kaeporal publish [-games DIR] [-public DIR]  publish the newest game in DIR; needs ROOM_URL, ROOM_PASSWORD, ZNX_VERSION
   kaeporal keygen  [-key FILE]                 make the host's signing key, print its public key
@@ -24,11 +36,17 @@ const usage = `usage:
 
 func main() {
 	log.SetFlags(0)
-	if len(os.Args) < 2 {
-		log.Fatal(usage)
+	if len(os.Args) < 2 || os.Args[1] == "play" || isFile(os.Args[1]) {
+		args := os.Args[1:]
+		if len(args) > 0 && args[0] == "play" {
+			args = args[1:]
+		}
+		os.Exit(play(args))
 	}
 	var err error
 	switch os.Args[1] {
+	case "invite":
+		err = makeInvite(os.Args[2:])
 	case "serve":
 		err = serve(os.Args[2:])
 	case "publish":
@@ -140,4 +158,73 @@ func signFile(args []string) error {
 		return err
 	}
 	return os.WriteFile(fl.Arg(0)+".sig", []byte(s+"\n"), 0o644)
+}
+
+func isFile(arg string) bool {
+	st, err := os.Stat(arg)
+	return err == nil && st.Mode().IsRegular()
+}
+
+func play(args []string) int {
+	code := 0
+	root, err := player.DefaultRoot()
+	if err == nil {
+		err = player.Run(context.Background(), player.Options{
+			Layout:      player.Layout{Root: root},
+			Version:     version,
+			ManifestURL: envOr("KAEPORAL_MANIFEST", manifest.URL),
+			PublicKey:   envOr("KAEPORAL_PUBLIC_KEY", manifest.PublicKey),
+			Args:        args,
+			In:          os.Stdin,
+			Out:         os.Stdout,
+		})
+	}
+	if errors.Is(err, player.ErrRestarted) {
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kaeporal: "+err.Error())
+		code = 1
+	}
+	// a double-clicked console closes at once: keep the last message readable
+	if runtime.GOOS == "windows" {
+		fmt.Println("Press Enter to close.")
+		bufio.NewReader(os.Stdin).ReadString('\n')
+	}
+	return code
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func makeInvite(args []string) error {
+	fl := flag.NewFlagSet("invite", flag.ExitOnError)
+	filesURL := fl.String("files", "", "the files URL, https://...")
+	auth := fl.String("auth", "host/files.auth", "file holding user:pass for the files")
+	fl.Parse(args)
+	if fl.NArg() != 1 {
+		return errors.New("invite: one player name, as in their options .yaml")
+	}
+	raw, err := os.ReadFile(*auth)
+	if err != nil {
+		return err
+	}
+	user, pass, ok := strings.Cut(strings.TrimSpace(string(raw)), ":")
+	if !ok {
+		return fmt.Errorf("%s: not user:pass", *auth)
+	}
+	line, err := invite.Invite{Files: *filesURL, User: user, Pass: pass, Player: fl.Arg(0)}.Encode()
+	if err != nil {
+		return err
+	}
+	out := fl.Arg(0) + ".kaeporal-invite"
+	if err := os.WriteFile(out, []byte(line+"\n"), 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s: send it to %s privately\n", out, fl.Arg(0))
+	return nil
 }
