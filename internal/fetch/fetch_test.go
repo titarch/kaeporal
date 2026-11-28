@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -88,7 +89,8 @@ func TestUnpack(t *testing.T) {
 		}
 		b, _ := os.ReadFile(dst)
 		st, _ := os.Stat(dst)
-		if string(b) != c.want || st.Mode().Perm()&0o100 == 0 {
+		// (Windows has no execute bit: a program is its .exe name)
+		if string(b) != c.want || (runtime.GOOS != "windows" && st.Mode().Perm()&0o100 == 0) {
 			t.Errorf("%s: %q, mode %v", c.member, b, st.Mode())
 		}
 	}
