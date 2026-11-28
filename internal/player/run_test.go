@@ -63,3 +63,10 @@ func TestLock(t *testing.T) {
 	}
 	again()
 }
+
+func TestFilterEnv(t *testing.T) {
+	got := filterEnv([]string{"PATH=/bin", "CLAUDECODE=1", "CLAUDECODE_X=keep"})
+	if strings.Join(got, ",") != "PATH=/bin,CLAUDECODE_X=keep" {
+		t.Errorf("got %v", got)
+	}
+}

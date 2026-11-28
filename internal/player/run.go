@@ -23,6 +23,7 @@ import (
 	"github.com/titarch/kaeporal/internal/invite"
 	"github.com/titarch/kaeporal/internal/manifest"
 	"github.com/titarch/kaeporal/internal/room"
+	"github.com/titarch/kaeporal/internal/roomurl"
 )
 
 // ErrRestarted: kaeporal updated itself and started the new version.
@@ -272,8 +273,8 @@ func (r *runner) active(ctx context.Context, i invite.Invite) (room.Active, erro
 	if err := json.Unmarshal(b, &a); err != nil {
 		return a, fmt.Errorf("active.json: %w", err)
 	}
-	if !strings.HasPrefix(a.Room, "wss://") {
-		return a, fmt.Errorf("active.json: room %q is not wss://", a.Room)
+	if a.Room, err = roomurl.Normalize(a.Room); err != nil {
+		return a, fmt.Errorf("active.json: %w", err)
 	}
 	if !gameName.MatchString(a.Game) {
 		return a, fmt.Errorf("active.json: bad game name %q", a.Game)
@@ -355,7 +356,18 @@ func (r *runner) builder(ctx context.Context, args ...string) error {
 }
 
 func (r *runner) env() []string {
-	return append(os.Environ(), "ZOOTR_CONFIG="+r.Layout.ZootrConfig())
+	return append(filterEnv(os.Environ()), "ZOOTR_CONFIG="+r.Layout.ZootrConfig())
+}
+
+// filterEnv drops CLAUDECODE: zootr takes it as its own dev harness and then wants a play-queue session.
+func filterEnv(env []string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "CLAUDECODE=") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // exec runs a tool, its output into the log; stage lines and errors also on screen.
@@ -409,7 +421,8 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 		os.Remove(bridge)
 	}
 	r.say("starting the game")
-	game := exec.CommandContext(ctx, l.Builder(), "--profile", l.Profile(), "play")
+	// (not "--profile P play": --profile first already plays, and the trailing word goes to the game)
+	game := exec.CommandContext(ctx, l.Builder(), "play", "--profile", l.Profile())
 	game.Env = append(r.env(), "HOS_CONTROL="+bridge, "HOS_CONTROL_MEM=rw", "HOS_MODS="+l.Mods())
 	game.Dir = l.Version()
 	game.Stdout, game.Stderr = r.log, r.log
@@ -421,9 +434,15 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 
 	cctx, stop := context.WithCancel(ctx)
 	defer stop()
-	go r.client(cctx, a, bridge)
+	clientDone := make(chan struct{})
+	go func() { defer close(clientDone); r.client(cctx, a, bridge) }()
 	err := <-exited
 	stop()
+	// wait for zootr to be killed, or kaeporal could exit and leave it running
+	select {
+	case <-clientDone:
+	case <-time.After(10 * time.Second):
+	}
 	r.say("the game closed")
 	return err
 }

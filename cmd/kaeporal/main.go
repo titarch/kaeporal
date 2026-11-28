@@ -20,6 +20,7 @@ import (
 	"github.com/titarch/kaeporal/internal/manifest"
 	"github.com/titarch/kaeporal/internal/player"
 	"github.com/titarch/kaeporal/internal/room"
+	"github.com/titarch/kaeporal/internal/roomurl"
 	"github.com/titarch/kaeporal/internal/sig"
 )
 
@@ -88,9 +89,11 @@ func publish(args []string) error {
 	if o.Room == "" || o.Password == "" || o.Zootr == "" {
 		return errors.New("publish: ROOM_URL, ROOM_PASSWORD and ZNX_VERSION must be set")
 	}
-	if !strings.HasPrefix(o.Room, "wss://") {
-		return errors.New("publish: ROOM_URL must be wss://")
+	addr, err := roomurl.Normalize(o.Room)
+	if err != nil {
+		return fmt.Errorf("publish: ROOM_URL: %w", err)
 	}
+	o.Room = addr
 	game, err := newest(*games)
 	if err != nil {
 		return err
