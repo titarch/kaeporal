@@ -97,3 +97,9 @@ log player:
     f=$(ls -t host/room/logs/"$(echo '{{player}}' | tr -c 'A-Za-z0-9_.\n-' '_')"/*.log 2>/dev/null | head -n 1)
     [ -n "$f" ] || { echo "no log from {{player}} yet"; exit 1; }
     LESSSECURE=1 less -U "$f"
+
+# after the Action published release TAG: versions.pins.json + its SHA256SUMS, signed with the host's key
+release-versions tag:
+    go run ./cmd/kaeporal versions -tag {{tag}}
+    go run ./cmd/kaeporal sign versions.src.json
+    @echo "review versions.src.json, then commit versions.json and push"

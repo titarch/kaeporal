@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/titarch/kaeporal/internal/sig"
@@ -65,5 +66,29 @@ func TestFetchLocalFile(t *testing.T) {
 	os.WriteFile(f, Signed(s, []byte(sample+" ")), 0o644)
 	if _, err := Fetch(context.Background(), f, pub); err == nil {
 		t.Error("changed local file accepted")
+	}
+}
+
+func TestCompose(t *testing.T) {
+	a := func(u string) Asset { return Asset{URL: u, SHA256: strings.Repeat("a", 64)} }
+	pins := Versions{
+		Longshot: Tool{Version: "n1", Assets: map[string]Asset{"windows": a("https://l/w"), "linux": a("https://l/l")}},
+		Zootr:    Tool{Version: "z1", Assets: map[string]Asset{"windows": a("https://z/w"), "linux": a("https://z/l")}},
+	}
+	sums := ParseSums(strings.Repeat("b", 64) + "  kaeporal-windows-x64.exe\n" + strings.Repeat("c", 64) + " *kaeporal-linux-x64\n")
+	v, err := Compose(pins, "v0.1.0", "https://github.com/o/r/releases/download/", sums, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := v.Kaeporal.For("windows")
+	if v.Serial != 4 || v.Kaeporal.Version != "v0.1.0" || w.URL != "https://github.com/o/r/releases/download/v0.1.0/kaeporal-windows-x64.exe" || w.SHA256[0] != 'b' {
+		t.Errorf("got %+v", v.Kaeporal)
+	}
+	if _, err := Compose(pins, "v0.1.0", "https://x", map[string]string{}, 1); err == nil {
+		t.Error("composed without kaeporal's sums")
+	}
+	delete(pins.Zootr.Assets, "linux")
+	if _, err := Compose(pins, "v0.1.0", "https://x", sums, 1); err == nil {
+		t.Error("composed with incomplete pins")
 	}
 }

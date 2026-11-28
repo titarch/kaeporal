@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/titarch/kaeporal/internal/fetch"
 	"github.com/titarch/kaeporal/internal/files"
 	"github.com/titarch/kaeporal/internal/invite"
 	"github.com/titarch/kaeporal/internal/manifest"
@@ -33,7 +35,8 @@ const usage = `usage:
   kaeporal serve   [-dir DIR] [-addr ADDR] [-logs DIR]  serve DIR read-only; take player logs into -logs
   kaeporal publish [-games DIR] [-public DIR]  publish the newest game in DIR; needs ROOM_URL, ROOM_PASSWORD, ZNX_VERSION
   kaeporal keygen  [-key FILE]                 make the host's signing key, print its public key
-  kaeporal sign    [-key FILE] [-out FILE] FILE  sign FILE (versions.src.json) into -out (versions.json)`
+  kaeporal sign    [-key FILE] [-out FILE] FILE  sign FILE (versions.src.json) into -out (versions.json)
+  kaeporal versions -tag vX.Y.Z [-sums FILE|URL]  versions.pins.json + that release into versions.src.json`
 
 func main() {
 	log.SetFlags(0)
@@ -56,6 +59,8 @@ func main() {
 		err = keygen(os.Args[2:])
 	case "sign":
 		err = signFile(os.Args[2:])
+	case "versions":
+		err = composeVersions(os.Args[2:])
 	default:
 		err = errors.New(usage)
 	}
@@ -238,5 +243,61 @@ func makeInvite(args []string) error {
 		return err
 	}
 	fmt.Printf("wrote %s: send it to %s privately\n", out, fl.Arg(0))
+	return nil
+}
+
+const releases = "https://github.com/titarch/kaeporal/releases/download"
+
+func composeVersions(args []string) error {
+	fl := flag.NewFlagSet("versions", flag.ExitOnError)
+	tag := fl.String("tag", "", "the kaeporal release, vX.Y.Z")
+	sums := fl.String("sums", "", "its SHA256SUMS, a file or a URL (default: the release's)")
+	pinsPath := fl.String("pins", "versions.pins.json", "the Longshot builder and zootr pins")
+	current := fl.String("current", "versions.json", "the versions.json now published, for its serial")
+	out := fl.String("out", "versions.src.json", "file to write, then sign")
+	fl.Parse(args)
+	if !strings.HasPrefix(*tag, "v") {
+		return errors.New("versions: -tag vX.Y.Z")
+	}
+	if *sums == "" {
+		*sums = releases + "/" + *tag + "/SHA256SUMS"
+	}
+	var raw []byte
+	var err error
+	if strings.Contains(*sums, "://") {
+		raw, err = fetch.Get(context.Background(), *sums, nil, 1<<20)
+	} else {
+		raw, err = os.ReadFile(*sums)
+	}
+	if err != nil {
+		return err
+	}
+	var pins manifest.Versions
+	pb, err := os.ReadFile(*pinsPath)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(pb, &pins); err != nil {
+		return fmt.Errorf("%s: %w", *pinsPath, err)
+	}
+	serial := 1
+	if cur, err := os.ReadFile(*current); err == nil {
+		var prev manifest.Versions
+		if _, body, ok := strings.Cut(string(cur), "\n"); ok && json.Unmarshal([]byte(body), &prev) == nil {
+			serial = prev.Serial + 1
+		}
+	}
+	v, err := manifest.Compose(pins, *tag, releases, manifest.ParseSums(string(raw)), serial)
+	if err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s: kaeporal %s, Longshot %s, zootr %s, serial %d\n", *out, v.Kaeporal.Version, v.Longshot.Version, v.Zootr.Version, v.Serial)
 	return nil
 }

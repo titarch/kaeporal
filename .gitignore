@@ -5,3 +5,4 @@ host/room/
 host/invites/
 *.kaeporal-invite
 *.key
+versions.src.json

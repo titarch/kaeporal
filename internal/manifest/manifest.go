@@ -90,3 +90,38 @@ func Fetch(ctx context.Context, url, key string) (Versions, error) {
 	}
 	return Parse(data, key)
 }
+
+// Compose returns pins with kaeporal's release tag added: its assets at base/<tag>/<name>, checked by sums (file name to
+// SHA-256, as in SHA256SUMS), and serial set.
+func Compose(pins Versions, tag, base string, sums map[string]string, serial int) (Versions, error) {
+	v := pins
+	v.Version, v.Serial = 1, serial
+	v.Kaeporal = Tool{Version: tag, Assets: map[string]Asset{}}
+	for goos, name := range map[string]string{"windows": "kaeporal-windows-x64.exe", "linux": "kaeporal-linux-x64"} {
+		sum, ok := sums[name]
+		if !ok || len(sum) != 64 {
+			return v, fmt.Errorf("SHA256SUMS has no %s", name)
+		}
+		v.Kaeporal.Assets[goos] = Asset{URL: strings.TrimRight(base, "/") + "/" + tag + "/" + name, SHA256: sum}
+	}
+	for name, t := range map[string]Tool{"longshot": v.Longshot, "zootr": v.Zootr} {
+		for _, goos := range []string{"windows", "linux"} {
+			if _, err := t.For(goos); err != nil {
+				return v, fmt.Errorf("pins: %s: %w", name, err)
+			}
+		}
+	}
+	return v, nil
+}
+
+// ParseSums reads SHA256SUMS lines ("<sha256>  <name>").
+func ParseSums(text string) map[string]string {
+	out := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 {
+			out[strings.TrimPrefix(f[1], "*")] = f[0]
+		}
+	}
+	return out
+}
