@@ -1,9 +1,16 @@
 package player
 
 import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/titarch/kaeporal/internal/invite"
 )
 
 func TestNewer(t *testing.T) {
@@ -68,5 +75,38 @@ func TestFilterEnv(t *testing.T) {
 	got := filterEnv([]string{"PATH=/bin", "CLAUDECODE=1", "CLAUDECODE_X=keep"})
 	if strings.Join(got, ",") != "PATH=/bin,CLAUDECODE_X=keep" {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestRedactHome(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	in := "dump " + home + "/Downloads/game.nup and " + filepath.ToSlash(home) + "/x"
+	if out := string(Redact([]byte(in))); strings.Contains(out, home) || !strings.Contains(out, "~/Downloads/game.nup") {
+		t.Errorf("got %q", out)
+	}
+}
+
+func TestUpload(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	var got, path, auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got, path, auth = string(b), r.URL.EscapedPath(), r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	log := filepath.Join(t.TempDir(), "run.log")
+	os.WriteFile(log, []byte("opened "+home+"/game.nup\n"), 0o600)
+	var out bytes.Buffer
+	r := &runner{Options: Options{Out: &out}}
+	r.upload(invite.Invite{Files: srv.URL, User: "u", Pass: "p", Player: "Player 2"}, log)
+	if strings.Contains(got, home) || !strings.Contains(got, "~/game.nup") {
+		t.Errorf("body %q", got)
+	}
+	if path != "/logs/Player%202" || !strings.HasPrefix(auth, "Basic ") {
+		t.Errorf("path %q auth %q", path, auth)
+	}
+	if !strings.Contains(out.String(), "log sent") {
+		t.Errorf("output %q", out.String())
 	}
 }

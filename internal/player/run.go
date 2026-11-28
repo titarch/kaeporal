@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +54,7 @@ func (r *runner) say(format string, a ...any) {
 }
 
 // Run does one start: setup when needed, updates, the current game, then play until the game closes.
-func Run(ctx context.Context, o Options) error {
+func Run(ctx context.Context, o Options) (err error) {
 	l := o.Layout
 	if err := os.MkdirAll(l.Logs(), 0o700); err != nil {
 		return err
@@ -64,6 +65,15 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer f.Close()
 	r := &runner{Options: o, log: f, in: bufio.NewReader(o.In)}
+	var cfg Config
+	defer func() {
+		if err != nil && !errors.Is(err, ErrRestarted) {
+			fmt.Fprintf(f, "%s kaeporal: error: %v\n", time.Now().Format(time.TimeOnly), err)
+		}
+		if cfg.SendLogs != nil && *cfg.SendLogs {
+			r.upload(cfg.Invite, f.Name())
+		}
+	}()
 	r.say("kaeporal %s, log %s", o.Version, f.Name())
 	unlock, err := lock(filepath.Join(l.Root, "kaeporal.lock"))
 	if err != nil {
@@ -72,8 +82,7 @@ func Run(ctx context.Context, o Options) error {
 	defer unlock()
 	cleanOld()
 
-	cfg, err := r.config()
-	if err != nil {
+	if cfg, err = r.config(); err != nil {
 		return err
 	}
 	r.say("checking versions")
@@ -209,6 +218,14 @@ func (r *runner) config() (Config, error) {
 	}
 	if cfg.Language == "" {
 		cfg.Language = "en-US"
+	}
+	if cfg.SendLogs == nil {
+		line, err := r.ask("Send each session's log to the host, to help fix problems? It holds no personal files. [Y/n]")
+		if err != nil {
+			return cfg, err
+		}
+		yes := !strings.HasPrefix(strings.ToLower(line), "n")
+		cfg.SendLogs = &yes
 	}
 	return cfg, writeJSON(l.Config(), cfg)
 }
@@ -560,4 +577,38 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return os.Rename(tmp, dst)
+}
+
+// upload sends the run's log to the host: the home folder written as ~, at most the last 20 MB. Failures only warn.
+func (r *runner) upload(i invite.Invite, logPath string) {
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return
+	}
+	data = Redact(data)
+	const max = 20<<20 - 1024
+	if len(data) > max {
+		data = append([]byte("[start cut]\n"), data[len(data)-max:]...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	url := strings.TrimRight(i.Files, "/") + "/logs/" + neturl.PathEscape(i.Player)
+	if err := fetch.Post(ctx, url, basicAuth(i), data); err != nil {
+		fmt.Fprintf(r.Out, "(could not send the log to the host: %v)\n", err)
+		return
+	}
+	fmt.Fprintln(r.Out, "log sent to the host")
+}
+
+// Redact writes the home folder as ~, in both slash styles, so the user name does not leave the PC.
+func Redact(data []byte) []byte {
+	home, err := os.UserHomeDir()
+	if err != nil || len(home) < 3 {
+		return data
+	}
+	s := string(data)
+	for _, h := range []string{home, filepath.ToSlash(home), strings.ReplaceAll(home, "/", "\\")} {
+		s = strings.ReplaceAll(s, h, "~")
+	}
+	return []byte(s)
 }

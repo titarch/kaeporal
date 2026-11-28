@@ -32,8 +32,10 @@ services:
     profiles: [room]
     restart: "no"
     read_only: true
+    command: ["serve", "-logs", "/logs"]
     volumes:
       - ../room/public:/srv:ro
+      - ../room/logs:/logs
     networks: [kaeporal]
 
 # no host network: the tunnel reaches only containers on this network

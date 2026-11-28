@@ -166,10 +166,16 @@ Pangolin's header auth. It runs `kaeporal serve`: GET and HEAD only, no folder l
   and keys. Kaeporal hides the room password in its log.
 - **Known limit:** the containers run as uid 1000, so the host's user must be uid 1000.
 
-## Planned
+## Player logs
 
-- **Player logs.** Kaeporal sends its run logs to the files service, with the player's agreement and without private
-  paths. The host can then diagnose a problem on the other player's PC.
+At its first start, kaeporal asks the player whether to send their session logs to the host (yes by default). If they
+agree, each run's log goes to `kaeporal.<domain>/logs/<player>` at the end of the run, also after an error. Kaeporal
+writes the home folder as `~` first, so the user name does not leave the PC. The log never holds the invite's
+credentials, and the room password shows as `***`.
+
+The files container stores the logs in `host/room/logs/<player>/`, apart from `public/`, and keeps the newest 20 per
+player, at most 20 MB each. It takes logs only from the players of the current `active.json`, and it never serves
+them. `just logs` lists the newest logs, and `just log <player>` shows the newest one of that player.
 
 ## Open questions
 

@@ -30,7 +30,7 @@ var version = "dev"
 const usage = `usage:
   kaeporal [FILE...]                           play: drop the dump (.nup) and the invite on it the first time
   kaeporal invite  -files URL [-auth FILE] [-out DIR] PLAYER  write DIR/PLAYER.kaeporal-invite for that player
-  kaeporal serve   [-dir DIR] [-addr ADDR]     serve DIR read-only (active.json, slot files)
+  kaeporal serve   [-dir DIR] [-addr ADDR] [-logs DIR]  serve DIR read-only; take player logs into -logs
   kaeporal publish [-games DIR] [-public DIR]  publish the newest game in DIR; needs ROOM_URL, ROOM_PASSWORD, ZNX_VERSION
   kaeporal keygen  [-key FILE]                 make the host's signing key, print its public key
   kaeporal sign    [-key FILE] [-out FILE] FILE  sign FILE (versions.src.json) into -out (versions.json)`
@@ -68,10 +68,11 @@ func serve(args []string) error {
 	fl := flag.NewFlagSet("serve", flag.ExitOnError)
 	dir := fl.String("dir", "/srv", "folder to serve")
 	addr := fl.String("addr", ":38282", "listen address")
+	logs := fl.String("logs", "", "folder for the players' log uploads (none: uploads off)")
 	fl.Parse(args)
 	s := &http.Server{
 		Addr:              *addr,
-		Handler:           files.Handler(os.DirFS(*dir)),
+		Handler:           files.Mux(os.DirFS(*dir), *logs),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      2 * time.Minute,

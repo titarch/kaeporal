@@ -75,6 +75,7 @@ room-publish:
 
 # serve the newest game and its published files
 room-up:
+    mkdir -p host/room/logs
     {{compose}} --profile room up -d --build archipelago files
 
 # stop the room and the files (the .apsave stays next to the game)
@@ -84,3 +85,15 @@ room-down:
 # follow the room's log
 room-logs:
     {{compose}} --profile room logs -f --tail 50 archipelago
+
+# list the newest player logs
+logs:
+    @find host/room/logs -name '*.log' -printf '%TY-%Tm-%Td %TH:%TM  %s bytes  %p\n' 2>/dev/null | sort -r | head -20
+
+# show a player's newest log (control characters shown, not run)
+log player:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    f=$(ls -t host/room/logs/"$(echo '{{player}}' | tr -c 'A-Za-z0-9_.\n-' '_')"/*.log 2>/dev/null | head -n 1)
+    [ -n "$f" ] || { echo "no log from {{player}} yet"; exit 1; }
+    LESSSECURE=1 less -U "$f"

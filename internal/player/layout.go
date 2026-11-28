@@ -78,6 +78,7 @@ type Config struct {
 	Invite   invite.Invite `json:"invite"`
 	Dump     string        `json:"dump"`
 	Language string        `json:"language"`
+	SendLogs *bool         `json:"send_logs"`
 }
 
 // State is what kaeporal last installed.

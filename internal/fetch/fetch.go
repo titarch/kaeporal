@@ -4,6 +4,7 @@ package fetch
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -200,4 +201,30 @@ func Unpack(archive, member, dst string) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), dst)
+}
+
+// Post sends body to url with header added; a 2xx answer is success.
+func Post(ctx context.Context, raw string, header http.Header, body []byte) error {
+	u, err := url.Parse(raw)
+	if err != nil || !allowed(u) {
+		return fmt.Errorf("%s: not https", raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, raw, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	req.Header.Set("User-Agent", "kaeporal")
+	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("%s: %s", u.Redacted(), resp.Status)
+	}
+	return nil
 }
