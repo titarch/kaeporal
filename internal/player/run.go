@@ -147,6 +147,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := writeJSON(l.State(), st); err != nil {
 		return err
 	}
+	if _, err := os.Stat(filepath.Join(l.Tree(), "VERSION")); builderSrc == "" && (p.Longshot || err != nil) {
+		if err := r.prepareTree(ctx); err != nil {
+			return err
+		}
+	}
 	if err := r.zootrConfig(cfg); err != nil {
 		return err
 	}
@@ -365,11 +370,39 @@ func (r *runner) slot(ctx context.Context, cfg Config, a room.Active) error {
 	return os.WriteFile(filepath.Join(l.SeedMod(), "mod.json"), []byte("{}\n"), 0o644)
 }
 
+// builder runs longshot-builder on kaeporal's patched tree (or KAEPORAL_BUILDER_ROOT, a developer's checkout).
 func (r *runner) builder(ctx context.Context, args ...string) error {
-	if root := os.Getenv("KAEPORAL_BUILDER_ROOT"); root != "" {
-		args = append(args, "--root", root)
+	root := os.Getenv("KAEPORAL_BUILDER_ROOT")
+	if root == "" {
+		root = r.Layout.Tree()
 	}
+	args = append(args, "--root", root, "--cache", r.Layout.Cache())
 	return r.exec(ctx, nil, r.Layout.Builder(), args...)
+}
+
+// prepareTree unpacks the builder's sources, mirrors them into kaeporal's tree and applies the hotpatches still needed.
+func (r *runner) prepareTree(ctx context.Context) error {
+	l := r.Layout
+	if err := r.exec(ctx, nil, l.Builder(), "sources", "--cache", l.Cache()); err != nil {
+		return fmt.Errorf("unpacking Longshot's sources: %w", err)
+	}
+	src, err := carriedTree(l.Cache())
+	if err != nil {
+		return err
+	}
+	if err := linkTree(src, l.Tree()); err != nil {
+		return err
+	}
+	for _, h := range hotpatches {
+		changed, err := h.apply(l.Tree())
+		if err != nil {
+			return fmt.Errorf("hotpatch %s: %w", h.name, err)
+		}
+		if changed {
+			r.say("hotpatch applied: %s", h.name)
+		}
+	}
+	return nil
 }
 
 func (r *runner) env() []string {
@@ -437,11 +470,16 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 		}
 		os.Remove(bridge)
 	}
+	for _, d := range []string{l.Mods(), filepath.Join(l.Profile(), "saves", "save"), filepath.Join(l.Profile(), "saves", "save-work")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
 	r.say("starting the game")
-	// (not "--profile P play": --profile first already plays, and the trailing word goes to the game)
-	game := exec.CommandContext(ctx, l.Builder(), "play", "--profile", l.Profile())
-	game.Env = append(r.env(), "HOS_CONTROL="+bridge, "HOS_CONTROL_MEM=rw", "HOS_MODS="+l.Mods())
-	game.Dir = l.Version()
+	// started directly, as `play` does: play's own up-to-date check knows only its carried tree, not the patched one
+	game := exec.CommandContext(ctx, l.Game())
+	game.Env = append(r.env(), "LONGSHOT_PROFILE="+l.Profile(), "HOS_CONTROL="+bridge, "HOS_CONTROL_MEM=rw", "HOS_MODS="+l.Mods())
+	game.Dir = filepath.Dir(l.Game())
 	game.Stdout, game.Stderr = r.log, r.log
 	if err := game.Start(); err != nil {
 		return err

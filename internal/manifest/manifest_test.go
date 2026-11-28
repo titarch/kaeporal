@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -48,5 +49,21 @@ func TestFetch(t *testing.T) {
 	}
 	if _, err := Parse([]byte(sample), pub); err == nil {
 		t.Error("accepted without a signature line")
+	}
+}
+
+func TestFetchLocalFile(t *testing.T) {
+	dir := t.TempDir()
+	key := filepath.Join(dir, "k")
+	pub, _ := sig.GenerateKey(key)
+	s, _ := sig.Sign(key, []byte(sample))
+	f := filepath.Join(dir, "versions.json")
+	os.WriteFile(f, Signed(s, []byte(sample)), 0o644)
+	if _, err := Fetch(context.Background(), f, pub); err != nil {
+		t.Errorf("local file: %v", err)
+	}
+	os.WriteFile(f, Signed(s, []byte(sample+" ")), 0o644)
+	if _, err := Fetch(context.Background(), f, pub); err == nil {
+		t.Error("changed local file accepted")
 	}
 }

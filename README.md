@@ -16,10 +16,9 @@ Status: design. The diagrams show the plan. The [open questions](#open-questions
 flowchart LR
     subgraph GH["GitHub: titarch/kaeporal"]
         M["versions.json, signed<br/>kaeporal + builder + zootr, SHA-256 each"]
-        P["patches/<br/>temporary Longshot fixes"]
-        A["Action<br/>builds kaeporal + patched builder"]
+        A["Action<br/>builds kaeporal"]
         R["Releases<br/>kaeporal.exe, kaeporal (Linux)"]
-        P --> A --> R
+        A --> R
     end
     LS["Longshot releases<br/>official longshot-builder"]
     ZR["zootr-nx releases"]
@@ -40,10 +39,12 @@ flowchart LR
     subgraph PC["each player's PC"]
         K["kaeporal"]
         D[("own game dump .nup")]
-        B["longshot-builder"]
+        B["longshot-builder<br/>official"]
+        T["patched tree<br/>hotpatches"]
         Z["zootr-nx"]
         GM["Longshot game"]
         K --> B & Z
+        B -- "sources" --> T --> B
         D --> B --> GM
         Z -- "seed mod + rebuild" --> GM
         Z <-- "bridge: HOS_CONTROL" --> GM
@@ -100,15 +101,20 @@ The host plays with the same kaeporal as the other player. Both players thus get
 
 ```mermaid
 flowchart LR
-    BUG["Longshot bug<br/>blocks our game"] --> PT["add patches/NNN-*.patch"]
-    PT --> ACT["Action: Longshot at the pinned commit<br/>+ patches, build longshot-builder"]
-    ACT --> REL["Release: patched builder"]
+    BUG["Longshot issue<br/>blocks our game"] --> HP["add a hotpatch to kaeporal<br/>internal/player/hotpatch.go"]
+    HP --> REL["release kaeporal"]
     REL --> VJ["versions.json names it"]
-    VJ --> PCS["both kaeporals rebuild<br/>at the next start"]
-    UPS["Longshot merges the fix"] --> RM["delete the patch,<br/>pin the official build again"]
+    VJ --> PCS["both kaeporals update,<br/>patch their tree, rebuild"]
+    UPS["Longshot fixes it"] --> RET["the hotpatch sees the fix<br/>and does nothing"]
 ```
 
-When `patches/` is empty, `versions.json` names Longshot's official builder and the Action builds no builder.
+Kaeporal uses Longshot's official builder, checked by its SHA-256. It unpacks the sources the builder carries
+(`longshot-builder sources`), mirrors them into its own tree with hard links, and applies its hotpatches to that tree.
+Each hotpatch is a small data edit. It first checks whether it is still needed, so it stops by itself when Longshot
+fixes the issue. Builds use `--root` with that tree, and kaeporal starts the game itself.
+
+Today's one hotpatch makes the frame-time hook sites optional: zootr-nx's patch hooks the same function
+(`docs/upstream/longshot-optional-frame-sites.md`).
 
 ## The host's tunnel
 
@@ -183,6 +189,5 @@ Tested: `wss://` through Pangolin works, and the room needs no `znx.apworld` (th
 zootr-nx client itself is not tested yet.
 
 
-- Can the Action build Longshot's release builder for Windows (`scripts/longshot_builder.py`)?
 - Do zootr-nx v0.17.0 seeds still hook `f_80706be0`? The first patch in `patches/` depends on this answer.
 - Does SmartScreen block the unsigned `kaeporal.exe`, or only warn?

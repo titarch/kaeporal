@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/titarch/kaeporal/internal/fetch"
@@ -75,9 +76,15 @@ func Parse(data []byte, key string) (Versions, error) {
 	return v, nil
 }
 
-// Fetch downloads versions.json from url and checks it with key.
+// Fetch reads versions.json from url (https, or a local file path for tests) and checks it with key.
 func Fetch(ctx context.Context, url, key string) (Versions, error) {
-	data, err := fetch.Get(ctx, url, nil, 1<<20)
+	var data []byte
+	var err error
+	if strings.Contains(url, "://") {
+		data, err = fetch.Get(ctx, url, nil, 1<<20)
+	} else {
+		data, err = os.ReadFile(url)
+	}
 	if err != nil {
 		return Versions{}, err
 	}

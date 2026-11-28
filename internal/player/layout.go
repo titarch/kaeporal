@@ -56,6 +56,8 @@ func (l Layout) Game() string {
 	return filepath.Join(l.Version(), "builds", "default", exe("longshot"))
 }
 func (l Layout) Profile() string      { return filepath.Join(l.Root, "profile") }
+func (l Layout) Cache() string        { return filepath.Join(l.Root, "cache") }
+func (l Layout) Tree() string         { return filepath.Join(l.Root, "tree") }
 func (l Layout) Mods() string         { return filepath.Join(l.Profile(), "mods") }
 func (l Layout) SeedMod() string      { return filepath.Join(l.Mods(), "zootr") }
 func (l Layout) Slots() string        { return filepath.Join(l.Root, "slots") }
