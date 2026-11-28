@@ -98,8 +98,8 @@ log player:
     [ -n "$f" ] || { echo "no log from {{player}} yet"; exit 1; }
     LESSSECURE=1 less -U "$f"
 
-# after the Action published release TAG: versions.pins.json + its SHA256SUMS, signed with the host's key
-release-versions tag:
-    go run ./cmd/kaeporal versions -tag {{tag}}
+# after the Action published release TAG: rebuild it locally, check its SHA256SUMS, add the pins, sign (first time: current="")
+release-versions tag current="versions.json":
+    go run ./cmd/kaeporal versions -tag {{tag}} -current "{{current}}"
     go run ./cmd/kaeporal sign versions.src.json
     @echo "review versions.src.json, then commit versions.json and push"

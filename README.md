@@ -152,6 +152,22 @@ zootr-nx's `znx.apworld` by SHA-256. It runs as a non-root user.
 removes the files of older games. The files container, `kaeporal-files`, serves that folder read-only behind
 Pangolin's header auth. It runs `kaeporal serve`: GET and HEAD only, no folder listings, no cache.
 
+## Releasing
+
+1. Tag a commit `vX.Y.Z` and push the tag. The `release` workflow tests the code, builds kaeporal for Windows and
+   Linux, and publishes the release with its `SHA256SUMS`.
+2. Check out the tag, then run `just release-versions vX.Y.Z`. For the first release, run
+   `just release-versions vX.Y.Z ""`. The command builds both programs again on this PC with the official Go
+   toolchain, and stops unless they match the release's `SHA256SUMS` byte for byte. It then adds
+   `versions.pins.json` and signs the result into `versions.json` with the host's key.
+3. Commit `versions.json` and push it. Both kaeporals update themselves at their next start.
+
+To change the Longshot builder or zootr-nx, edit `versions.pins.json` (each download with its SHA-256), then do step 2
+and step 3 again with the current tag. Archipelago needs both players on the same zootr-nx version, and the host's
+room image pins it too (`host/archipelago/Dockerfile`).
+
+`go test ./...` checks that the workflow and the local check use the same Go version and build flags.
+
 ## Security
 
 - **The host signs `versions.json` offline** with an Ed25519 key that never leaves the host's PC (`kaeporal keygen`,
