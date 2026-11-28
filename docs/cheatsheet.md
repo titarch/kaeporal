@@ -35,12 +35,14 @@ A new game replaces the old one. The players' kaeporal installs it at their next
 
 | Step | Command |
 |---|---|
-| Start the room and the files | `just room-up` |
+| Start the tunnel, the room and the files | `just up` |
 | Play | `./kaeporal-linux-x64` (the first time: add your invite and your `.nup`) |
 | See items and players | `just items`, or `just items-follow` to watch |
-| Stop the room and the files | `just room-down` |
+| Stop all of them | `just down` |
 
-The tunnel stays up between sessions. `just site-down` stops it.
+Start `just up` before a guest starts kaeporal: kaeporal reads the current game first. Do `just down` only after the
+guests close their game: kaeporal sends their log at the end. `just room-up` and `just room-down` start and stop the
+room and the files without the tunnel.
 
 ## Host: look at a problem
 

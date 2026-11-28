@@ -111,3 +111,9 @@ items n="30":
 # follow the room's item and player events live (Ctrl+C to stop)
 items-follow:
     @docker logs -f --tail 20 kaeporal-archipelago 2>&1 | grep --line-buffered -E " sent | found |has joined|has left|completed their goal" | sed -u -E 's/^\(Team #1\) //; s/^Notice \(all\): //; s/ \(Team #1\)//; s/ Client\(.*//'
+
+# start everything for a session: the tunnel, the room and the files
+up: site-up room-up
+
+# stop everything after a session (the guests' logs need the tunnel until they close their game)
+down: room-down site-down
