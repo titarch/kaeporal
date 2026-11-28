@@ -1,2 +1,4 @@
 .env
 host/files.auth
+host/room.env
+host/room/

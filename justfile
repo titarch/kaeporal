@@ -55,3 +55,20 @@ probe-check room_host files_host auth="":
         fi
     done
     [ $ok = 1 ]
+
+# make a new game from host/room/players/*.yaml into host/room/games
+room-generate:
+    @ls host/room/players/*.yaml >/dev/null 2>&1 || { echo "no options in host/room/players: start from host/archipelago/player.example.yaml"; exit 1; }
+    {{compose}} --profile room run --rm --build --entrypoint ./ArchipelagoGenerate archipelago --player_files_path /room/players --outputpath /room/games
+
+# serve the newest game in host/room/games
+room-up:
+    {{compose}} --profile room up -d --build archipelago
+
+# stop the room (its .apsave stays next to the game)
+room-down:
+    {{compose}} --profile room stop archipelago
+
+# follow the room's log
+room-logs:
+    {{compose}} --profile room logs -f --tail 50 archipelago

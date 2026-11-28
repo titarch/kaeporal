@@ -130,6 +130,17 @@ In Pangolin, the site needs two HTTP resources, with Pangolin's SSO turned off:
 To test both routes before the real services exist, run `just probe-serve`, then
 `just probe-check <room host> <files host> <user:pass>` in another shell.
 
+## The room
+
+The room is a second container, `kaeporal-archipelago`, on the same private network. Its image pins Archipelago and
+zootr-nx's `znx.apworld` by SHA-256. It runs as a non-root user.
+
+1. Copy `host/archipelago/player.example.yaml` into `host/room/players/`, once for each player. Set each `name`.
+2. Run `just room-generate`. The new game goes into `host/room/games/`.
+3. Run `just room-up`. The room serves the newest game. `just room-down` stops it, and `just room-logs` shows its log.
+
+`host/room.env` holds the join password and the admin password. Git ignores it and `host/room/`.
+
 ## Security
 
 - **The host signs releases offline.** The Action builds the release, but only the host's minisign key signs it. Kaeporal
@@ -145,10 +156,17 @@ To test both routes before the real services exist, run `just probe-serve`, then
   reads `active.json` as data, never as commands.
 - **Secrets stay local.** `host/site/.env` and the minisign key never go into git.
 
+## Planned
+
+- **Player logs.** Kaeporal sends its run logs to the files service, with the player's agreement and without private
+  paths. The host can then diagnose a problem on the other player's PC.
+
 ## Open questions
 
+Tested: `wss://` through Pangolin works, and the room needs no `znx.apworld` (the game carries its data). The
+zootr-nx client itself is not tested yet.
+
+
 - Can the Action build Longshot's release builder for Windows (`scripts/longshot_builder.py`)?
-- Does zootr-nx's client connect with `wss://` through Pangolin?
-- Does the Archipelago server need `znx.apworld` to host a zootr-nx room? Does it run cleanly in a container?
 - Do zootr-nx v0.17.0 seeds still hook `f_80706be0`? The first patch in `patches/` depends on this answer.
 - Does SmartScreen block the unsigned `kaeporal.exe`, or only warn?

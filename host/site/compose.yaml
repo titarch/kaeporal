@@ -9,6 +9,18 @@ services:
       - DISABLE_SSH=true
     networks: [kaeporal]
 
+  archipelago:
+    build: ../archipelago
+    image: kaeporal-archipelago
+    container_name: kaeporal-archipelago
+    profiles: [room]
+    restart: "no"
+    env_file: ../room.env
+    volumes:
+      - ../room:/room
+    tmpfs: [/tmp]
+    networks: [kaeporal]
+
 # no host network: the tunnel reaches only containers on this network
 networks:
   kaeporal:
