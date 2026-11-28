@@ -18,7 +18,7 @@ flowchart LR
         M["versions.json<br/>Longshot builder + zootr versions"]
         P["patches/<br/>temporary Longshot fixes"]
         A["Action<br/>builds kaeporal + patched builder"]
-        R["Releases<br/>kaeporal.exe, kaeporal (Linux)"]
+        R["Releases<br/>kaeporal.exe, kaeporal (Linux), .minisig"]
         P --> A --> R
     end
     LS["Longshot releases<br/>official longshot-builder"]
@@ -29,10 +29,12 @@ flowchart LR
     end
 
     subgraph HOST["host's PC"]
-        NW["Pangolin site<br/>Docker"]
-        AS["Archipelago server<br/>port 38281"]
-        FS["kaeporal host<br/>active.json + slot files"]
-        NW --> AS & FS
+        subgraph NET["Docker network kaeporal"]
+            NW["kaeporal-site<br/>Pangolin site"]
+            AS["kaeporal-archipelago<br/>Archipelago server :38281"]
+            FS["kaeporal-files<br/>active.json + slot files :38282"]
+            NW --> AS & FS
+        end
     end
 
     subgraph PC["each player's PC"]
@@ -58,8 +60,7 @@ flowchart LR
 from another zootr version, so both players must use the same version.
 
 The room runs on the host's PC. A Pangolin site connector links that PC to Pangolin on the VPS, so the host opens no
-port at home. The
-players always play together, so the room only has to run while the host plays.
+port at home. The players always play together, so the room only has to run while the host plays.
 
 ## What a double-click does
 
@@ -111,27 +112,43 @@ When `patches/` is empty, `versions.json` names Longshot's official builder and 
 
 ## The host's tunnel
 
-`host/site/compose.yaml` runs Pangolin's site connector in Docker with the host's network, so Pangolin's targets are
-`127.0.0.1:<port>`. It turns off Pangolin clients and Pangolin SSH on this PC.
+`host/site/compose.yaml` runs Pangolin's site connector in Docker, on a private network named `kaeporal`. The connector
+reaches only the containers on that network, not the host's other services. It also turns off Pangolin clients and
+Pangolin SSH.
 
 1. Copy `host/site/.env.example` to `host/site/.env`. Git ignores `.env`.
 2. Fill in `PANGOLIN_ENDPOINT`, `SITE_ID` and `SITE_SECRET` from the site's install page in Pangolin.
-3. Start the connector: `just site-up`. `just` lists the other helpers (`site-status`, `site-logs`, `site-update`).
+3. Start the connector: `just site-up`. `just` lists the other helpers.
 
-In Pangolin, the site needs two HTTP resources, both with Pangolin's login turned off:
+In Pangolin, the site needs two HTTP resources, with Pangolin's SSO turned off:
 
 | Resource | Target | Access control |
 |---|---|---|
-| `archipelago.<domain>` | `127.0.0.1:38281`, the Archipelago server | the room's password |
-| `kaeporal.<domain>` | `127.0.0.1:38282`, `kaeporal host` | an unguessable path |
+| `archipelago.<domain>` | `kaeporal-archipelago:38281` | the room's password and admin password |
+| `kaeporal.<domain>` | `kaeporal-files:38282` | Pangolin header auth (HTTP Basic) |
 
 To test both routes before the real services exist, run `just probe-serve`, then
-`just probe-check <room host> <files host>` in another shell.
+`just probe-check <room host> <files host> <user:pass>` in another shell.
+
+## Security
+
+- **The host signs releases offline.** The Action builds the release, but only the host's minisign key signs it. Kaeporal
+  refuses an update, a `versions.json` or a builder without a valid signature. A stolen GitHub account cannot push code
+  to a player's PC.
+- **`versions.json` pins each download.** It gives the SHA-256 of each file. Kaeporal also checks the signature on
+  Longshot's `SHA256SUMS`.
+- **The tunnel reaches two containers only.** The site connector has no host network. A compromised Pangolin instance
+  thus cannot reach the host's other services.
+- **The room has two passwords**: one to join, one for admin commands. The Archipelago server runs as a non-root user
+  in its container, and only while the players play.
+- **The files need header auth.** Kaeporal sends the credentials. It downloads only from the host's files URL, and it
+  reads `active.json` as data, never as commands.
+- **Secrets stay local.** `host/site/.env` and the minisign key never go into git.
 
 ## Open questions
 
 - Can the Action build Longshot's release builder for Windows (`scripts/longshot_builder.py`)?
 - Does zootr-nx's client connect with `wss://` through Pangolin?
-- Does the Archipelago server need `znx.apworld` to host a zootr-nx room?
+- Does the Archipelago server need `znx.apworld` to host a zootr-nx room? Does it run cleanly in a container?
 - Do zootr-nx v0.17.0 seeds still hook `f_80706be0`? The first patch in `patches/` depends on this answer.
 - Does SmartScreen block the unsigned `kaeporal.exe`, or only warn?

@@ -27,25 +27,28 @@ site-update:
     {{compose}} pull
     {{compose}} up -d
 
-# serve /kaeporal-probe on both ports until Ctrl+C
+# serve /kaeporal-probe as the room and files containers until Ctrl+C
 probe-serve:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir=$(mktemp -d)
-    trap 'kill 0; rm -rf "$dir"' EXIT
-    echo "kaeporal probe" > "$dir/kaeporal-probe"
-    python3 -I -m http.server {{room_port}} --bind 127.0.0.1 --directory "$dir" &
-    python3 -I -m http.server {{files_port}} --bind 127.0.0.1 --directory "$dir" &
-    echo "serving /kaeporal-probe on {{room_port}} and {{files_port}}: run 'just probe-check <room host> <files host>' in another shell"
-    wait
+    docker network inspect kaeporal >/dev/null 2>&1 || { echo "network kaeporal missing: run 'just site-up' first"; exit 1; }
+    trap 'docker rm -f kaeporal-archipelago kaeporal-files >/dev/null 2>&1' EXIT
+    for c in "kaeporal-archipelago {{room_port}}" "kaeporal-files {{files_port}}"; do
+        set -- $c
+        docker run -d --rm --name "$1" --network kaeporal python:3.13-alpine \
+            sh -c "mkdir -p /p && echo 'kaeporal probe' > /p/kaeporal-probe && exec python -m http.server $2 --directory /p" >/dev/null
+    done
+    echo "serving /kaeporal-probe: run 'just probe-check <room host> <files host> [user:pass]' in another shell"
+    docker wait kaeporal-archipelago >/dev/null
 
-# fetch /kaeporal-probe through both routes (probe-serve running)
-probe-check room_host files_host:
+# fetch /kaeporal-probe through both routes (probe-serve running); auth is the files' header auth
+probe-check room_host files_host auth="":
     #!/usr/bin/env bash
     set -uo pipefail
     ok=1
     for h in {{room_host}} {{files_host}}; do
-        if body=$(curl -fsS --max-time 15 "https://$h/kaeporal-probe"); then
+        a=(); [ "$h" = "{{files_host}}" ] && [ -n "{{auth}}" ] && a=(-u "{{auth}}")
+        if body=$(curl -fsS --max-time 15 "${a[@]}" "https://$h/kaeporal-probe"); then
             [ "$body" = "kaeporal probe" ] && echo "ok    $h" || { echo "wrong $h: $body"; ok=0; }
         else
             echo "FAIL  $h"; ok=0

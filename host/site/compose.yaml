@@ -3,8 +3,13 @@ services:
     image: fosrl/pangolin-cli:0.23.0
     container_name: kaeporal-site
     restart: unless-stopped
-    network_mode: host
     env_file: .env
     environment:
       - DISABLE_CLIENTS=true
       - DISABLE_SSH=true
+    networks: [kaeporal]
+
+# no host network: the tunnel reaches only containers on this network
+networks:
+  kaeporal:
+    name: kaeporal
