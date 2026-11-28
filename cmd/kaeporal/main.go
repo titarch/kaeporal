@@ -28,11 +28,11 @@ var version = "dev"
 
 const usage = `usage:
   kaeporal [FILE...]                           play: drop the dump (.nup) and the invite on it the first time
-  kaeporal invite  -files URL [-auth FILE] PLAYER  write PLAYER.kaeporal-invite for that player
+  kaeporal invite  -files URL [-auth FILE] [-out DIR] PLAYER  write DIR/PLAYER.kaeporal-invite for that player
   kaeporal serve   [-dir DIR] [-addr ADDR]     serve DIR read-only (active.json, slot files)
   kaeporal publish [-games DIR] [-public DIR]  publish the newest game in DIR; needs ROOM_URL, ROOM_PASSWORD, ZNX_VERSION
   kaeporal keygen  [-key FILE]                 make the host's signing key, print its public key
-  kaeporal sign    [-key FILE] FILE            write FILE.sig`
+  kaeporal sign    [-key FILE] [-out FILE] FILE  sign FILE (versions.src.json) into -out (versions.json)`
 
 func main() {
 	log.SetFlags(0)
@@ -87,6 +87,9 @@ func publish(args []string) error {
 	o := room.Options{Room: os.Getenv("ROOM_URL"), Password: os.Getenv("ROOM_PASSWORD"), Zootr: os.Getenv("ZNX_VERSION"), Now: time.Now()}
 	if o.Room == "" || o.Password == "" || o.Zootr == "" {
 		return errors.New("publish: ROOM_URL, ROOM_PASSWORD and ZNX_VERSION must be set")
+	}
+	if !strings.HasPrefix(o.Room, "wss://") {
+		return errors.New("publish: ROOM_URL must be wss://")
 	}
 	game, err := newest(*games)
 	if err != nil {
@@ -145,6 +148,7 @@ func keygen(args []string) error {
 func signFile(args []string) error {
 	fl := flag.NewFlagSet("sign", flag.ExitOnError)
 	key := fl.String("key", defaultKey(), "private key file")
+	out := fl.String("out", "versions.json", "signed file to write")
 	fl.Parse(args)
 	if fl.NArg() != 1 {
 		return errors.New("sign: one file to sign")
@@ -157,7 +161,7 @@ func signFile(args []string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(fl.Arg(0)+".sig", []byte(s+"\n"), 0o644)
+	return os.WriteFile(*out, manifest.Signed(s, data), 0o644)
 }
 
 func isFile(arg string) bool {
@@ -205,6 +209,7 @@ func makeInvite(args []string) error {
 	fl := flag.NewFlagSet("invite", flag.ExitOnError)
 	filesURL := fl.String("files", "", "the files URL, https://...")
 	auth := fl.String("auth", "host/files.auth", "file holding user:pass for the files")
+	dir := fl.String("out", "host/invites", "folder for the invite (git-ignored)")
 	fl.Parse(args)
 	if fl.NArg() != 1 {
 		return errors.New("invite: one player name, as in their options .yaml")
@@ -221,7 +226,10 @@ func makeInvite(args []string) error {
 	if err != nil {
 		return err
 	}
-	out := fl.Arg(0) + ".kaeporal-invite"
+	if err := os.MkdirAll(*dir, 0o700); err != nil {
+		return err
+	}
+	out := filepath.Join(*dir, fl.Arg(0)+".kaeporal-invite")
 	if err := os.WriteFile(out, []byte(line+"\n"), 0o600); err != nil {
 		return err
 	}

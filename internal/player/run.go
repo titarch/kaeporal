@@ -13,7 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,6 +64,11 @@ func Run(ctx context.Context, o Options) error {
 	defer f.Close()
 	r := &runner{Options: o, log: f, in: bufio.NewReader(o.In)}
 	r.say("kaeporal %s, log %s", o.Version, f.Name())
+	unlock, err := lock(filepath.Join(l.Root, "kaeporal.lock"))
+	if err != nil {
+		return errors.New("kaeporal is already running: use the other window")
+	}
+	defer unlock()
 	cleanOld()
 
 	cfg, err := r.config()
@@ -73,15 +80,28 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
-	if o.Version != "dev" && v.Kaeporal.Version != "" && v.Kaeporal.Version != o.Version {
+	var st State
+	_ = readJSON(l.State(), &st)
+	if v.Serial < st.Serial {
+		return fmt.Errorf("versions.json serial %d is older than the %d this PC saw: refusing a downgrade", v.Serial, st.Serial)
+	}
+	st.Serial = v.Serial
+	if err := writeJSON(l.State(), st); err != nil {
+		return err
+	}
+	if o.Version != "dev" && newer(v.Kaeporal.Version, o.Version) {
+		if os.Getenv("KAEPORAL_UPDATED_TO") == v.Kaeporal.Version {
+			return fmt.Errorf("updated to %s but this program says %s: the release is wrong, tell the host", v.Kaeporal.Version, o.Version)
+		}
 		return r.selfUpdate(ctx, v.Kaeporal)
 	}
 	act, err := r.active(ctx, cfg.Invite)
 	if err != nil {
 		return err
 	}
-	var st State
-	_ = readJSON(l.State(), &st)
+	if act.Zootr != v.Zootr.Version {
+		return fmt.Errorf("the host made this game with zootr %s but versions.json names %s: the host must align them", act.Zootr, v.Zootr.Version)
+	}
 	builderSrc, longshot := os.Getenv("KAEPORAL_BUILDER"), v.Longshot.Version
 	if builderSrc != "" {
 		longshot = "override:" + builderSrc
@@ -162,7 +182,10 @@ func (r *runner) config() (Config, error) {
 		cfg.Dump = dump
 	}
 	for cfg.Invite.Files == "" {
-		line := r.ask("Paste the invite line the host sent you (it starts with kaeporal-invite-v1:), then Enter:")
+		line, err := r.ask("Paste the invite line the host sent you (it starts with kaeporal-invite-v1:), then Enter:")
+		if err != nil {
+			return cfg, err
+		}
 		i, err := invite.Decode(line)
 		if err != nil {
 			r.say("%v", err)
@@ -177,7 +200,11 @@ func (r *runner) config() (Config, error) {
 			}
 			r.say("no game dump at %s", cfg.Dump)
 		}
-		cfg.Dump = strings.Trim(r.ask("Drag your game dump (.nup) into this window, or type its path, then Enter:"), `"' `)
+		line, err := r.ask("Drag your game dump (.nup) into this window, or type its path, then Enter:")
+		if err != nil {
+			return cfg, err
+		}
+		cfg.Dump = strings.Trim(line, `"' `)
 	}
 	if cfg.Language == "" {
 		cfg.Language = "en-US"
@@ -185,13 +212,49 @@ func (r *runner) config() (Config, error) {
 	return cfg, writeJSON(l.Config(), cfg)
 }
 
-func (r *runner) ask(prompt string) string {
+func (r *runner) ask(prompt string) (string, error) {
 	fmt.Fprintln(r.Out, prompt)
 	line, err := r.in.ReadString('\n')
 	if err != nil && line == "" {
-		return ""
+		return "", errors.New("no answer: start kaeporal by double-clicking it, or drop the files on it")
 	}
-	return strings.TrimSpace(line)
+	return strings.TrimSpace(line), nil
+}
+
+var gameName = regexp.MustCompile(`^AP_[0-9]+$`)
+
+// newer says whether version a (vX.Y.Z) is above b; a version that is not vX.Y.Z is never newer.
+func newer(a, b string) bool {
+	pa, oka := semver(a)
+	pb, okb := semver(b)
+	if !oka {
+		return false
+	}
+	if !okb {
+		return true
+	}
+	for i := range pa {
+		if pa[i] != pb[i] {
+			return pa[i] > pb[i]
+		}
+	}
+	return false
+}
+
+func semver(v string) ([3]int, bool) {
+	var out [3]int
+	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 func basicAuth(i invite.Invite) http.Header {
@@ -209,8 +272,11 @@ func (r *runner) active(ctx context.Context, i invite.Invite) (room.Active, erro
 	if err := json.Unmarshal(b, &a); err != nil {
 		return a, fmt.Errorf("active.json: %w", err)
 	}
-	if !strings.HasPrefix(a.Room, "wss://") && !strings.HasPrefix(a.Room, "ws://") {
-		return a, fmt.Errorf("active.json: bad room %q", a.Room)
+	if !strings.HasPrefix(a.Room, "wss://") {
+		return a, fmt.Errorf("active.json: room %q is not wss://", a.Room)
+	}
+	if !gameName.MatchString(a.Game) {
+		return a, fmt.Errorf("active.json: bad game name %q", a.Game)
 	}
 	s, ok := a.Slots[i.Player]
 	if !ok {
@@ -301,7 +367,7 @@ func (r *runner) exec(ctx context.Context, extra []string, name string, args ...
 }
 
 func (r *runner) watch(cmd *exec.Cmd, wait bool) error {
-	fmt.Fprintf(r.log, "%s run: %s %s\n", time.Now().Format(time.TimeOnly), cmd.Path, strings.Join(cmd.Args[1:], " "))
+	fmt.Fprintf(r.log, "%s run: %s %s\n", time.Now().Format(time.TimeOnly), cmd.Path, strings.Join(redact(cmd.Args[1:]), " "))
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	done := make(chan struct{})
@@ -362,9 +428,21 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 	return err
 }
 
-// client keeps zootr's Archipelago client connected while the game runs.
+func redact(args []string) []string {
+	out := append([]string(nil), args...)
+	for i := 1; i < len(out); i++ {
+		if out[i-1] == "--password" {
+			out[i] = "***"
+		}
+	}
+	return out
+}
+
+// client keeps zootr's Archipelago client connected while the game runs. It gives up after 20 minutes of failures in
+// a row (the first start prepares shaders before the bridge opens).
 func (r *runner) client(ctx context.Context, a room.Active, bridge string) {
-	for {
+	// (Windows: a stat of the pipe can take its one instance, so no wait there; the retries cover it)
+	for runtime.GOOS != "windows" {
 		if _, err := os.Stat(bridge); err == nil {
 			break
 		}
@@ -375,7 +453,9 @@ func (r *runner) client(ctx context.Context, a room.Active, bridge string) {
 		}
 	}
 	r.say("connecting to the room")
-	for tries := 0; tries < 30; tries++ {
+	failing := time.Now()
+	for {
+		started := time.Now()
 		cmd := exec.CommandContext(ctx, r.Layout.Zootr(), "ap", "connect", a.Room, "--password", a.Password)
 		cmd.Env = r.env()
 		cmd.Dir = r.Layout.Root
@@ -383,14 +463,20 @@ func (r *runner) client(ctx context.Context, a room.Active, bridge string) {
 		if ctx.Err() != nil {
 			return
 		}
-		r.say("the room connection stopped (%v), trying again", err)
+		if time.Since(started) > time.Minute {
+			failing = time.Now()
+			r.say("the room connection stopped (%v), connecting again", err)
+		}
+		if time.Since(failing) > 20*time.Minute {
+			r.say("could not connect to the room for 20 minutes: see the log")
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(5 * time.Second):
 		}
 	}
-	r.say("could not stay connected to the room: see the log")
 }
 
 func (r *runner) selfUpdate(ctx context.Context, t manifest.Tool) error {
@@ -419,6 +505,7 @@ func (r *runner) selfUpdate(ctx context.Context, t manifest.Tool) error {
 		return err
 	}
 	cmd := exec.Command(self, r.Args...)
+	cmd.Env = append(os.Environ(), "KAEPORAL_UPDATED_TO="+t.Version)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return err

@@ -16,8 +16,10 @@ services:
     profiles: [room]
     restart: "no"
     env_file: ../room.env
+    # not ../room: this container faces the internet and must not write public/
     volumes:
-      - ../room:/room
+      - ../room/games:/room/games
+      - ../room/players:/room/players:ro
     tmpfs: [/tmp]
     networks: [kaeporal]
 

@@ -82,6 +82,7 @@ type Config struct {
 
 // State is what kaeporal last installed.
 type State struct {
+	Serial   int    `json:"serial"`
 	Zootr    string `json:"zootr"`
 	Longshot string `json:"longshot"`
 	Built    string `json:"built"`

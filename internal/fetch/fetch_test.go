@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,8 +47,10 @@ func TestFile(t *testing.T) {
 	if File(ctx, srv.URL+"/missing", sum(body), bad, nil) == nil {
 		t.Error("404 accepted")
 	}
-	if File(ctx, "http://example.com/x", sum(body), bad, nil) == nil {
-		t.Error("plain http accepted")
+	for _, u := range []string{"http://example.com/x", "http://127.0.0.1.example.com/x"} {
+		if File(ctx, u, sum(body), bad, nil) == nil {
+			t.Errorf("plain http accepted: %s", u)
+		}
 	}
 	if File(ctx, srv.URL+"/tool", "", bad, nil) == nil {
 		t.Error("download without a SHA-256 accepted")
@@ -98,3 +101,15 @@ func TestUnpack(t *testing.T) {
 		t.Error("missing member accepted")
 	}
 }
+
+func TestRedirectToHTTPRefused(t *testing.T) {
+	if !allowed(mustURL("https://a/b")) || !allowed(mustURL("http://127.0.0.1:9/x")) || allowed(mustURL("http://a/b")) {
+		t.Error("allowed")
+	}
+	req, _ := http.NewRequest("GET", "http://evil.example.com/x", nil)
+	if client.CheckRedirect(req, []*http.Request{{}}) == nil {
+		t.Error("redirect to plain http allowed")
+	}
+}
+
+func mustURL(s string) *url.URL { u, _ := url.Parse(s); return u }

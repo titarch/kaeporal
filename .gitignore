@@ -2,3 +2,6 @@
 host/files.auth
 host/room.env
 host/room/
+host/invites/
+*.kaeporal-invite
+*.key

@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/titarch/kaeporal/internal/fetch"
 	"github.com/titarch/kaeporal/internal/sig"
 )
 
-// URL is where versions.json lives; its signature is at URL + ".sig".
+// URL is where versions.json lives: its first line is the signature of the rest.
 const URL = "https://raw.githubusercontent.com/titarch/kaeporal/main/versions.json"
 
 // PublicKey checks versions.json. Set by `kaeporal keygen`; the private key never leaves the host's PC.
@@ -32,6 +33,7 @@ type Tool struct {
 // Versions is versions.json.
 type Versions struct {
 	Version  int  `json:"version"`
+	Serial   int  `json:"serial"`
 	Kaeporal Tool `json:"kaeporal"`
 	Longshot Tool `json:"longshot"`
 	Zootr    Tool `json:"zootr"`
@@ -46,16 +48,25 @@ func (t Tool) For(goos string) (Asset, error) {
 	return a, nil
 }
 
-// Parse checks data against its signature with key, then decodes it.
-func Parse(data []byte, signature, key string) (Versions, error) {
+// Signed returns versions.json as served: the signature line, then the body.
+func Signed(signature string, body []byte) []byte {
+	return append([]byte(strings.TrimSpace(signature)+"\n"), body...)
+}
+
+// Parse checks a served versions.json with key, then decodes it.
+func Parse(data []byte, key string) (Versions, error) {
 	var v Versions
+	signature, body, ok := strings.Cut(string(data), "\n")
+	if !ok {
+		return v, fmt.Errorf("versions.json: no signature line")
+	}
 	if key == "" {
 		return v, fmt.Errorf("this kaeporal has no public key to check versions.json")
 	}
-	if err := sig.Verify(key, data, signature); err != nil {
+	if err := sig.Verify(key, []byte(body), signature); err != nil {
 		return v, fmt.Errorf("versions.json: %w", err)
 	}
-	if err := json.Unmarshal(data, &v); err != nil {
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
 		return v, fmt.Errorf("versions.json: %w", err)
 	}
 	if v.Version != 1 {
@@ -64,15 +75,11 @@ func Parse(data []byte, signature, key string) (Versions, error) {
 	return v, nil
 }
 
-// Fetch downloads versions.json and its signature from url and checks them with key.
+// Fetch downloads versions.json from url and checks it with key.
 func Fetch(ctx context.Context, url, key string) (Versions, error) {
 	data, err := fetch.Get(ctx, url, nil, 1<<20)
 	if err != nil {
 		return Versions{}, err
 	}
-	s, err := fetch.Get(ctx, url+".sig", nil, 4096)
-	if err != nil {
-		return Versions{}, err
-	}
-	return Parse(data, string(s), key)
+	return Parse(data, key)
 }

@@ -15,10 +15,10 @@ Status: design. The diagrams show the plan. The [open questions](#open-questions
 ```mermaid
 flowchart LR
     subgraph GH["GitHub: titarch/kaeporal"]
-        M["versions.json<br/>Longshot builder + zootr versions"]
+        M["versions.json, signed<br/>kaeporal + builder + zootr, SHA-256 each"]
         P["patches/<br/>temporary Longshot fixes"]
         A["Action<br/>builds kaeporal + patched builder"]
-        R["Releases<br/>kaeporal.exe, kaeporal (Linux), .minisig"]
+        R["Releases<br/>kaeporal.exe, kaeporal (Linux)"]
         P --> A --> R
     end
     LS["Longshot releases<br/>official longshot-builder"]
@@ -87,7 +87,7 @@ stops and says so: the host must start it first.
 flowchart LR
     Y["each player's options<br/>.yaml"] --> GEN["Archipelago Generate<br/>with znx.apworld"]
     GEN --> ZIP["multiworld .zip"]
-    ZIP --> H["kaeporal host &lt;zip&gt;"]
+    ZIP --> H["just room-generate<br/>kaeporal publish"]
     H --> AS["Archipelago server<br/>plays the new room"]
     H --> J["active.json + slot files<br/>served through Pangolin"]
     J -. "next start" .-> P1["host's kaeporal"]
@@ -148,18 +148,23 @@ Pangolin's header auth. It runs `kaeporal serve`: GET and HEAD only, no folder l
 
 ## Security
 
-- **The host signs releases offline.** The Action builds the release, but only the host's minisign key signs it. Kaeporal
-  refuses an update, a `versions.json` or a builder without a valid signature. A stolen GitHub account cannot push code
-  to a player's PC.
-- **`versions.json` pins each download.** It gives the SHA-256 of each file. Kaeporal also checks the signature on
-  Longshot's `SHA256SUMS`.
-- **The tunnel reaches two containers only.** The site connector has no host network. A compromised Pangolin instance
-  thus cannot reach the host's other services.
-- **The room has two passwords**: one to join, one for admin commands. The Archipelago server runs as a non-root user
-  in its container, and only while the players play.
-- **The files need header auth.** Kaeporal sends the credentials. It downloads only from the host's files URL, and it
-  reads `active.json` as data, never as commands.
-- **Secrets stay local.** `host/site/.env` and the minisign key never go into git.
+- **The host signs `versions.json` offline** with an Ed25519 key that never leaves the host's PC (`kaeporal keygen`,
+  `kaeporal sign`). The signature is the file's first line. Kaeporal refuses a `versions.json` without a valid
+  signature, so a stolen GitHub account cannot push code to a player's PC.
+- **`versions.json` pins each download by SHA-256**, kaeporal's own updates included. Its `serial` only goes up: each
+  PC keeps the highest it saw and refuses an older file, so old signed files cannot force a downgrade. Kaeporal updates
+  itself only to a newer version.
+- **The tunnel reaches the containers only.** The site connector has no host network, so a compromised Pangolin
+  instance cannot reach the host's other services.
+- **The room container cannot touch what players download.** It sees only `games/` (read-write) and `players/`
+  (read-only), not `public/`.
+- **The room has two passwords**: one to join, one for admin commands. It runs as a non-root user, only while the
+  players play, and only over `wss://`.
+- **The files need header auth.** Kaeporal downloads only from the invite's host, over https, and refuses a redirect
+  to http. It treats `active.json` as data: it checks the game name, the slot path and each slot's SHA-256.
+- **Secrets stay local.** Git ignores `host/site/.env`, `host/files.auth`, `host/room.env`, `host/invites/`, invites
+  and keys. Kaeporal hides the room password in its log.
+- **Known limit:** the containers run as uid 1000, so the host's user must be uid 1000.
 
 ## Planned
 

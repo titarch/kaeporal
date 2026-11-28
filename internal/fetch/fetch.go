@@ -8,13 +8,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // MaxSize caps one download.
@@ -72,10 +76,36 @@ func File(ctx context.Context, url, want, dst string, header http.Header) error 
 	return os.Rename(tmp.Name(), dst)
 }
 
-func do(ctx context.Context, url string, header http.Header) (*http.Response, error) {
-	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://127.0.0.1") {
-		return nil, fmt.Errorf("%s: not https", url)
+var client = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   30 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+	},
+	// a redirect to http would carry the Basic auth header in cleartext
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		if !allowed(req.URL) {
+			return fmt.Errorf("redirect to %s: not https", req.URL.Redacted())
+		}
+		return nil
+	},
+}
+
+// allowed: https, or plain http to this PC only (the tests' servers).
+func allowed(u *url.URL) bool {
+	return u.Scheme == "https" || (u.Scheme == "http" && u.Hostname() == "127.0.0.1")
+}
+
+func do(ctx context.Context, raw string, header http.Header) (*http.Response, error) {
+	u, err := url.Parse(raw)
+	if err != nil || !allowed(u) {
+		return nil, fmt.Errorf("%s: not https", raw)
 	}
+	url := raw
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -84,7 +114,7 @@ func do(ctx context.Context, url string, header http.Header) (*http.Response, er
 		req.Header[k] = v
 	}
 	req.Header.Set("User-Agent", "kaeporal")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
