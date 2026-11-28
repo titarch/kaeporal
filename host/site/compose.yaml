@@ -1,0 +1,10 @@
+services:
+  pangolin-site:
+    image: fosrl/pangolin-cli:0.23.0
+    container_name: kaeporal-site
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    environment:
+      - DISABLE_CLIENTS=true
+      - DISABLE_SSH=true

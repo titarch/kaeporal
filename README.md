@@ -1,0 +1,137 @@
+# kaeporal
+
+Kaeporal sets up and updates a two-player [Archipelago](https://archipelago.gg) game of Ocarina of Time (Switch 2) on
+PC. It uses [Longshot](https://git.magicbean.dev/MagicBeanDev/Longshot) for the game and
+[zootr-nx](https://github.com/TurtIeSocks/zootr-nx) for the randomizer. One player hosts. The other player drops their
+game dump on `kaeporal.exe` once, then only double-clicks it.
+
+**Nothing from the game leaves a PC.** Each player builds the game from their own dump. Kaeporal never sends a dump, a
+built game or a seed's mod files. This repository holds code, version pins and patches only.
+
+Status: design. The diagrams show the plan. The [open questions](#open-questions) list what we did not test yet.
+
+## The parts
+
+```mermaid
+flowchart LR
+    subgraph GH["GitHub: titarch/kaeporal"]
+        M["versions.json<br/>Longshot builder + zootr versions"]
+        P["patches/<br/>temporary Longshot fixes"]
+        A["Action<br/>builds kaeporal + patched builder"]
+        R["Releases<br/>kaeporal.exe, kaeporal (Linux)"]
+        P --> A --> R
+    end
+    LS["Longshot releases<br/>official longshot-builder"]
+    ZR["zootr-nx releases"]
+
+    subgraph VPS["VPS"]
+        PG["Pangolin<br/>archipelago.domain, kaeporal.domain"]
+    end
+
+    subgraph HOST["host's PC"]
+        NW["Pangolin site<br/>Docker"]
+        AS["Archipelago server<br/>port 38281"]
+        FS["kaeporal host<br/>active.json + slot files"]
+        NW --> AS & FS
+    end
+
+    subgraph PC["each player's PC"]
+        K["kaeporal"]
+        D[("own game dump .nup")]
+        B["longshot-builder"]
+        Z["zootr-nx"]
+        GM["Longshot game"]
+        K --> B & Z
+        D --> B --> GM
+        Z -- "seed mod + rebuild" --> GM
+        Z <-- "bridge: HOS_CONTROL" --> GM
+    end
+
+    PG <-- "tunnel" --> NW
+    K -- reads --> M
+    K -- downloads --> R & LS & ZR
+    K -- "active.json, own slot file" --> PG
+    Z <-- "wss: checks + items" --> PG
+```
+
+`versions.json` names one Longshot builder and one zootr version for both players. Archipelago refuses a slot file
+from another zootr version, so both players must use the same version.
+
+The room runs on the host's PC. A Pangolin site connector links that PC to Pangolin on the VPS, so the host opens no
+port at home. The
+players always play together, so the room only has to run while the host plays.
+
+## What a double-click does
+
+```mermaid
+flowchart TD
+    S([double-click kaeporal]) --> U{"kaeporal update<br/>in Releases?"}
+    U -- yes --> U1[replace itself, start again] --> S
+    U -- no --> V{"versions.json changed?"}
+    V -- yes --> V1["download builder + zootr<br/>check SHA-256"] --> F
+    V -- no --> F{"game built?"}
+    F -- no --> F1["ask for the dump:<br/>drop the .nup on kaeporal"] --> F2["build the game<br/>longshot-builder build --profile"] --> RM
+    F -- yes --> RM{"active.json:<br/>new room?"}
+    RM -- yes --> RM1["get this player's slot file"] --> RM2["install the slot<br/>zootr ap open"] --> RM3["rebuild what changed<br/>longshot-builder update --profile"] --> PL
+    RM -- no --> PL["start the game<br/>with the profile and the bridge"]
+    PL --> C["connect zootr to the room"] --> E([play])
+```
+
+A new room replaces the old one. Kaeporal keeps a copy of the old room's saves. If the room does not answer, kaeporal
+stops and says so: the host must start it first.
+
+## How the host starts a new game
+
+```mermaid
+flowchart LR
+    Y["each player's options<br/>.yaml"] --> GEN["Archipelago Generate<br/>with znx.apworld"]
+    GEN --> ZIP["multiworld .zip"]
+    ZIP --> H["kaeporal host &lt;zip&gt;"]
+    H --> AS["Archipelago server<br/>plays the new room"]
+    H --> J["active.json + slot files<br/>served through Pangolin"]
+    J -. "next start" .-> P1["host's kaeporal"]
+    J -. "next start" .-> P2["other player's kaeporal"]
+```
+
+The host plays with the same kaeporal as the other player. Both players thus get the same versions and the same steps.
+
+## How a hotpatch goes out
+
+```mermaid
+flowchart LR
+    BUG["Longshot bug<br/>blocks our game"] --> PT["add patches/NNN-*.patch"]
+    PT --> ACT["Action: Longshot at the pinned commit<br/>+ patches, build longshot-builder"]
+    ACT --> REL["Release: patched builder"]
+    REL --> VJ["versions.json names it"]
+    VJ --> PCS["both kaeporals rebuild<br/>at the next start"]
+    UPS["Longshot merges the fix"] --> RM["delete the patch,<br/>pin the official build again"]
+```
+
+When `patches/` is empty, `versions.json` names Longshot's official builder and the Action builds no builder.
+
+## The host's tunnel
+
+`host/site/compose.yaml` runs Pangolin's site connector in Docker with the host's network, so Pangolin's targets are
+`127.0.0.1:<port>`. It turns off Pangolin clients and Pangolin SSH on this PC.
+
+1. Copy `host/site/.env.example` to `host/site/.env`. Git ignores `.env`.
+2. Fill in `PANGOLIN_ENDPOINT`, `SITE_ID` and `SITE_SECRET` from the site's install page in Pangolin.
+3. Start the connector: `just site-up`. `just` lists the other helpers (`site-status`, `site-logs`, `site-update`).
+
+In Pangolin, the site needs two HTTP resources, both with Pangolin's login turned off:
+
+| Resource | Target | Access control |
+|---|---|---|
+| `archipelago.<domain>` | `127.0.0.1:38281`, the Archipelago server | the room's password |
+| `kaeporal.<domain>` | `127.0.0.1:38282`, `kaeporal host` | an unguessable path |
+
+To test both routes before the real services exist, run `just probe-serve`, then
+`just probe-check <room host> <files host>` in another shell.
+
+## Open questions
+
+- Can the Action build Longshot's release builder for Windows (`scripts/longshot_builder.py`)?
+- Does zootr-nx's client connect with `wss://` through Pangolin?
+- Does the Archipelago server need `znx.apworld` to host a zootr-nx room?
+- Do zootr-nx v0.17.0 seeds still hook `f_80706be0`? The first patch in `patches/` depends on this answer.
+- Does SmartScreen block the unsigned `kaeporal.exe`, or only warn?
