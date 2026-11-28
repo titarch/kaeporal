@@ -103,3 +103,11 @@ release-versions tag current="versions.json":
     go run ./cmd/kaeporal versions -tag {{tag}} -current "{{current}}"
     go run ./cmd/kaeporal sign versions.src.json
     @echo "review versions.src.json, then commit versions.json and push"
+
+# the room's latest item and player events (n of them)
+items n="30":
+    @docker logs kaeporal-archipelago 2>&1 | grep -E " sent | found |has joined|has left|completed their goal" | sed -E 's/^\(Team #1\) //; s/^Notice \(all\): //; s/ \(Team #1\)//; s/ Client\(.*//' | tail -n {{n}}
+
+# follow the room's item and player events live (Ctrl+C to stop)
+items-follow:
+    @docker logs -f --tail 20 kaeporal-archipelago 2>&1 | grep --line-buffered -E " sent | found |has joined|has left|completed their goal" | sed -u -E 's/^\(Team #1\) //; s/^Notice \(all\): //; s/ \(Team #1\)//; s/ Client\(.*//'
