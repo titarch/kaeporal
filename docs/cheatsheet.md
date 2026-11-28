@@ -38,8 +38,8 @@ file in the game: an old file still holds its checks. The reset keeps the old ro
 
 | Step | Command |
 |---|---|
-| Start the tunnel, the room and the files | `just up` |
-| Play | `./kaeporal-linux-x64` (the first time: add your invite and your `.nup`) |
+| Start the tunnel, the room and the files, then play | `just play` (`just up`, then `kaeporal`) |
+| Play again | `kaeporal` (the first time: add your invite and your `.nup`) |
 | See items and players | `just items`, or `just items-follow` to watch |
 | Stop all of them | `just down` |
 

@@ -128,3 +128,7 @@ room-reset:
     [ ${#saves[@]} -gt 0 ] || { echo "no room save to reset"; exit 0; }
     for s in "${saves[@]}"; do mv "$s" "$s.$(date +%Y%m%d-%H%M%S)"; echo "kept aside: $s.$(date +%Y%m%d-%H%M%S)"; done
     echo "room reset: run 'just room-up' (or 'just up'), and start a new file in the game"
+
+# start the host stack, then play (the stack stays up: other players may still be in the game)
+play: up
+    kaeporal
