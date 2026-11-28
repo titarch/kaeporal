@@ -337,7 +337,11 @@ func localBuild(tag string) (map[string]string, error) {
 	if dirty, _ := git("status", "--porcelain", "--untracked-files=no"); dirty != "" {
 		return nil, errors.New("the checkout has changes: commit or stash them first")
 	}
-	out, err := exec.Command("go", "env", "GOVERSION").Output()
+	// (the official toolchain, as on the release runner: a distribution's own Go build may not give the same bytes)
+	toolchain := "GOTOOLCHAIN=go" + manifest.ReleaseGo
+	goenv := exec.Command("go", "env", "GOVERSION")
+	goenv.Env = append(os.Environ(), toolchain)
+	out, err := goenv.Output()
 	if err != nil || strings.TrimSpace(string(out)) != "go"+manifest.ReleaseGo {
 		return nil, fmt.Errorf("the release builds with go%s, this PC has %s", manifest.ReleaseGo, strings.TrimSpace(string(out)))
 	}
@@ -352,7 +356,7 @@ func localBuild(tag string) (map[string]string, error) {
 		args := append([]string{"build"}, strings.Fields(manifest.ReleaseFlags)...)
 		args = append(args, "-ldflags", manifest.ReleaseLdflags(tag), "-o", dst, "./cmd/kaeporal")
 		cmd := exec.Command("go", args...)
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+t[0], "GOARCH="+t[1])
+		cmd.Env = append(os.Environ(), toolchain, "CGO_ENABLED=0", "GOOS="+t[0], "GOARCH="+t[1])
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("local build for %s: %v\n%s", t[0], err, out)
 		}
