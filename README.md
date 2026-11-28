@@ -173,6 +173,8 @@ room image pins it too (`host/archipelago/Dockerfile`).
 - **The host signs `versions.json` offline** with an Ed25519 key that never leaves the host's PC (`kaeporal keygen`,
   `kaeporal sign`). The signature is the file's first line. Kaeporal refuses a `versions.json` without a valid
   signature, so a stolen GitHub account cannot push code to a player's PC.
+- **The host signs only what they built.** Before signing, `kaeporal versions` builds both programs again with the
+  official Go toolchain and compares them with the release byte for byte, so a changed release cannot get signed.
 - **`versions.json` pins each download by SHA-256**, kaeporal's own updates included. Its `serial` only goes up: each
   PC keeps the highest it saw and refuses an older file, so old signed files cannot force a downgrade. Kaeporal updates
   itself only to a newer version.
