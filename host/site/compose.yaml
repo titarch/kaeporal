@@ -21,6 +21,19 @@ services:
     tmpfs: [/tmp]
     networks: [kaeporal]
 
+  files:
+    build:
+      context: ../..
+      dockerfile: host/files/Dockerfile
+    image: kaeporal-files
+    container_name: kaeporal-files
+    profiles: [room]
+    restart: "no"
+    read_only: true
+    volumes:
+      - ../room/public:/srv:ro
+    networks: [kaeporal]
+
 # no host network: the tunnel reaches only containers on this network
 networks:
   kaeporal:

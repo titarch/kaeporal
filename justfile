@@ -56,18 +56,30 @@ probe-check room_host files_host auth="":
     done
     [ $ok = 1 ]
 
-# make a new game from host/room/players/*.yaml into host/room/games
+# make a new game from host/room/players/*.yaml, then publish it
 room-generate:
     @ls host/room/players/*.yaml >/dev/null 2>&1 || { echo "no options in host/room/players: start from host/archipelago/player.example.yaml"; exit 1; }
     {{compose}} --profile room run --rm --build --entrypoint ./ArchipelagoGenerate archipelago --player_files_path /room/players --outputpath /room/games
+    just room-publish
 
-# serve the newest game in host/room/games
+# write active.json and the slot files of the newest game into host/room/public
+room-publish:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    set -a; . host/room.env; set +a
+    : "${ROOM_URL:?set ROOM_URL in host/room.env, e.g. wss://archipelago.example.com}"
+    znx=$(docker image inspect kaeporal-archipelago --format '{{{{range .Config.Env}}{{{{println .}}{{{{end}}' | sed -n 's/^ZNX_VERSION=//p')
+    mkdir -p host/room/public
+    {{compose}} --profile room run --rm --build --no-deps -v "$PWD/host/room:/room" \
+        -e ROOM_URL="$ROOM_URL" -e ROOM_PASSWORD="$ROOM_PASSWORD" -e ZNX_VERSION="$znx" files publish
+
+# serve the newest game and its published files
 room-up:
-    {{compose}} --profile room up -d --build archipelago
+    {{compose}} --profile room up -d --build archipelago files
 
-# stop the room (its .apsave stays next to the game)
+# stop the room and the files (the .apsave stays next to the game)
 room-down:
-    {{compose}} --profile room stop archipelago
+    {{compose}} --profile room stop archipelago files
 
 # follow the room's log
 room-logs:

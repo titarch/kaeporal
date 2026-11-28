@@ -21,6 +21,7 @@ RUN curl -fsSL -o /tmp/ap.tgz \
 
 COPY --chmod=755 run.sh /usr/local/bin/run.sh
 
+ENV ZNX_VERSION=${ZNX_VERSION}
 USER ap
 WORKDIR /opt/Archipelago
 ENTRYPOINT ["run.sh"]

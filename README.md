@@ -137,9 +137,14 @@ zootr-nx's `znx.apworld` by SHA-256. It runs as a non-root user.
 
 1. Copy `host/archipelago/player.example.yaml` into `host/room/players/`, once for each player. Set each `name`.
 2. Run `just room-generate`. The new game goes into `host/room/games/`.
-3. Run `just room-up`. The room serves the newest game. `just room-down` stops it, and `just room-logs` shows its log.
+3. Run `just room-up`. The room and the files serve the newest game. `just room-down` stops both, and
+   `just room-logs` shows the room's log.
 
-`host/room.env` holds the join password and the admin password. Git ignores it and `host/room/`.
+`host/room.env` holds the join password, the admin password and `ROOM_URL`. Git ignores it and `host/room/`.
+
+`just room-generate` also publishes the game: it writes `host/room/public/active.json` and each player's `.apznx`, and
+removes the files of older games. The files container, `kaeporal-files`, serves that folder read-only behind
+Pangolin's header auth. It runs `kaeporal serve`: GET and HEAD only, no folder listings, no cache.
 
 ## Security
 
