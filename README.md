@@ -117,6 +117,11 @@ fixes the issue. Builds use `--root` with that tree, and kaeporal starts the gam
 Today's one hotpatch makes the frame-time hook sites optional: zootr-nx's patch hooks the same function
 (`docs/upstream/longshot-optional-frame-sites.md`).
 
+A save fix also runs while the game runs (`internal/player/fieldfix.go`). zootr-nx's "Met Zelda" skips the first
+arrival in Hyrule Field, so the clock and the field music do not start. Kaeporal reads the game through the bridge
+every 15 seconds. When it finds this state, it sets the flags that the arrival sets and sets the time once. A game
+without the problem never shows this state. Upstream report draft: `docs/upstream/zootr-met-zelda-field.md`.
+
 ## The host's tunnel
 
 `host/site/compose.yaml` runs Pangolin's site connector in Docker, on a private network named `kaeporal`. The connector

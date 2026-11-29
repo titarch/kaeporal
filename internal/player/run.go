@@ -519,6 +519,7 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 	defer stop()
 	clientDone := make(chan struct{})
 	go func() { defer close(clientDone); r.client(cctx, a, bridge) }()
+	go r.fixField(cctx)
 	err := <-exited
 	stop()
 	// wait for zootr to be killed, or kaeporal could exit and leave it running
