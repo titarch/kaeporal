@@ -49,6 +49,8 @@ type runner struct {
 
 	mu    sync.Mutex
 	notes []string
+
+	pending []room.Gift
 }
 
 func (r *runner) say(format string, a ...any) {
@@ -203,6 +205,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := writeJSON(l.State(), st); err != nil {
 		return err
 	}
+	r.pending = r.gifts(ctx, cfg.Invite, act.Game)
 	return r.play(ctx, act)
 }
 
@@ -538,6 +541,7 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 	clientDone := make(chan struct{})
 	go func() { defer close(clientDone); r.client(cctx, a, bridge) }()
 	go r.fixField(cctx)
+	go r.giveGifts(cctx, a.Game, r.pending)
 	err := <-exited
 	stop()
 	// wait for zootr to be killed, or kaeporal could exit and leave it running

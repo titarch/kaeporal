@@ -37,6 +37,7 @@ const usage = `usage:
   kaeporal invite  -files URL [-auth FILE] [-out DIR] PLAYER  write DIR/PLAYER.kaeporal-invite for that player
   kaeporal serve   [-dir DIR] [-addr ADDR] [-logs DIR]  serve DIR read-only; take player logs into -logs
   kaeporal publish [-games DIR] [-public DIR]  publish the newest game in DIR; needs ROOM_URL, ROOM_PASSWORD, ZNX_VERSION
+  kaeporal gift    [-public DIR] PLAYER ITEM   give ITEM (an item actor) once into PLAYER's game at their next start
   kaeporal keygen  [-key FILE]                 make the host's signing key, print its public key
   kaeporal sign    [-key FILE] [-out FILE] FILE  sign FILE (versions.src.json) into -out (versions.json)
   kaeporal versions -tag vX.Y.Z [-sums FILE|URL]  versions.pins.json + that release into versions.src.json`
@@ -58,6 +59,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "publish":
 		err = publish(os.Args[2:])
+	case "gift":
+		err = gift(os.Args[2:])
 	case "keygen":
 		err = keygen(os.Args[2:])
 	case "sign":
@@ -70,6 +73,21 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func gift(args []string) error {
+	fl := flag.NewFlagSet("gift", flag.ExitOnError)
+	public := fl.String("public", "/room/public", "folder that serve shares")
+	fl.Parse(args)
+	if fl.NArg() != 2 {
+		return errors.New(usage)
+	}
+	g, err := room.AddGift(*public, fl.Arg(0), fl.Arg(1))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("gift %d for %s: %s\n", g.ID, fl.Arg(0), g.Item)
+	return nil
 }
 
 func serve(args []string) error {

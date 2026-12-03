@@ -132,3 +132,11 @@ room-reset:
 # start the host stack, then play (the stack stays up: other players may still be in the game)
 play: up
     kaeporal
+
+# give ITEM (an item actor name, as zootr items lists it) once into PLAYER's game at their next start: for an own-world item the room cannot send
+give player item:
+    go run ./cmd/kaeporal gift -public host/room/public {{player}} {{item}}
+
+# mark PLAYER's check LOCATION found in the room (an unreachable check); its item goes out as if found. An item for PLAYER themselves needs `just give` too
+recover player +location:
+    docker exec -i -e P={{quote(player)}} -e L={{quote(location)}} -w /opt/Archipelago kaeporal-archipelago sh -c '{ sleep 6; echo "!admin login $ADMIN_PASSWORD"; sleep 3; echo "!admin /send_location $P $L"; sleep 5; echo "/exit"; } | timeout 40 ./ArchipelagoTextClient --nogui --name "$P" --password "$ROOM_PASSWORD" --connect localhost:38281' 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | grep -viE "^[^ ]+: !admin|^ *$|pkg_resources|UserWarning|logging initialized|Connecting|Connected|^-+$|Room Information|permission|protocol version|hint costs|has joined|has left|you are connected" | grep -vF "!admin login"

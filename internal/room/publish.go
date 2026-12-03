@@ -81,6 +81,12 @@ func Publish(game, public string, o Options) (Active, error) {
 	if err := writeAtomic(filepath.Join(public, "active.json"), append(data, '\n')); err != nil {
 		return a, err
 	}
+	var prev Gifts
+	if b, err := os.ReadFile(filepath.Join(public, "gifts.json")); err != nil || json.Unmarshal(b, &prev) != nil || prev.Game != a.Game {
+		if err := writeGifts(public, Gifts{Game: a.Game, Players: map[string][]Gift{}}); err != nil {
+			return a, err
+		}
+	}
 	old, _ := os.ReadDir(filepath.Join(public, "games"))
 	for _, e := range old {
 		if e.Name() != a.Game {

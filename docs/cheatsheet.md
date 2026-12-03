@@ -56,6 +56,16 @@ room and the files without the tunnel.
 | The players' logs | `just logs`, then `just log <name>` |
 | Test both routes | `just probe-serve`, then `just probe-check archipelago.<domain> kaeporal.<domain> "$(cat host/files.auth)"` |
 
+## Host: a check that no player can get
+
+Some checks cannot be reached in the game, or the client does not send them. The room can mark one as found.
+
+1. Find the check's exact name in the spoiler (`unzip -p host/room/games/<game>.zip '*Spoiler*'`).
+2. Mark it found: `just recover <player> <check name>`. The room sends its item to whoever owns the item.
+3. If the item is for the same player, the room cannot send it: zootr's client takes no items from its own world. Give
+   it in the player's game: `just give <player> <item actor>`. Get the actor name from `zootr items`. Kaeporal gives
+   it once, at the player's next start, when Link is free.
+
 ## Host: release a new kaeporal
 
 1. Tag the commit and push the tag: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
