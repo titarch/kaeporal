@@ -1,17 +1,17 @@
-hGlRolGVfXYBGd0EjBHPOKQEvNtIzIBII5qP7x5e5NLO3bN0SFPS/mguIBm1paiVYPEctut9UcxAQGuv/COuAA==
+MIn+6XlKmfJgpH8UOyjcIu72KuWh2fB3COjbWyGFvOk9vMEGeQ/d9B1n6DP0QgQGMy0w9DmZXB8/TY9NDLkICA==
 {
   "version": 1,
-  "serial": 2,
+  "serial": 3,
   "kaeporal": {
-    "version": "v0.1.1",
+    "version": "v0.1.2",
     "assets": {
       "linux": {
-        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.1/kaeporal-linux-x64",
-        "sha256": "f20de8840207194843a893d9dc76cf3ca84224da4f5ac2a09d6fda1461fc8305"
+        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.2/kaeporal-linux-x64",
+        "sha256": "4b820862d31e9a0ddc099dfc172086d77ded5f3920e85ff61e126244b5100a0c"
       },
       "windows": {
-        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.1/kaeporal-windows-x64.exe",
-        "sha256": "100e2e1a5597e037acad4569cefd75b313c09866452838cb28b108340198e54f"
+        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.2/kaeporal-windows-x64.exe",
+        "sha256": "40d67d46282f7fbf291c2170e2f0133d8791decb9993d8bbe690fd8d4b6c7339"
       }
     }
   },
