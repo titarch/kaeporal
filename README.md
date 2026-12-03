@@ -119,8 +119,8 @@ Today's one hotpatch makes the frame-time hook sites optional: zootr-nx's patch 
 
 A save fix also runs while the game runs (`internal/player/fieldfix.go`). zootr-nx's "Met Zelda" skips the first
 arrival in Hyrule Field, so the clock and the field music do not start. Kaeporal reads the game through the bridge
-every 15 seconds. When it finds this state, it sets the flags that the arrival sets and sets the time once. A game
-without the problem never shows this state. Upstream report draft: `docs/upstream/zootr-met-zelda-field.md`.
+every 15 seconds. When the quest is "Complete" but the arrival left a value unset, kaeporal sets what the arrival sets.
+The clock also needs one set-time call. A game without the problem never shows this state. Upstream report draft: `docs/upstream/zootr-met-zelda-field.md`.
 
 ## The host's tunnel
 

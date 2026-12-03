@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/titarch/kaeporal/internal/fetch"
@@ -45,13 +46,30 @@ type runner struct {
 	Options
 	log *os.File
 	in  *bufio.Reader
+
+	mu    sync.Mutex
+	notes []string
 }
 
 func (r *runner) say(format string, a ...any) {
 	line := fmt.Sprintf(format, a...)
 	fmt.Fprintln(r.Out, line)
-	fmt.Fprintf(r.log, "%s kaeporal: %s\n", time.Now().Format(time.TimeOnly), line)
+	r.note("%s", line)
 }
+
+// note logs a kaeporal line and keeps it, so a cut log still sends it
+func (r *runner) note(format string, a ...any) {
+	line := time.Now().Format(time.TimeOnly) + " kaeporal: " + fmt.Sprintf(format, a...)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fmt.Fprintln(r.log, line)
+	if len(r.notes) == maxNotes {
+		r.notes = r.notes[1:]
+	}
+	r.notes = append(r.notes, line)
+}
+
+const maxNotes = 200
 
 // Run does one start: setup when needed, updates, the current game, then play until the game closes.
 func Run(ctx context.Context, o Options) (err error) {
@@ -655,7 +673,10 @@ func (r *runner) upload(i invite.Invite, logPath string) {
 	data = Redact(data)
 	const max = 20<<20 - 1024
 	if len(data) > max {
-		data = append([]byte("[start cut]\n"), data[len(data)-max:]...)
+		r.mu.Lock()
+		head := Redact([]byte("[kaeporal lines]\n" + strings.Join(r.notes, "\n") + "\n[start cut]\n"))
+		r.mu.Unlock()
+		data = append(head, data[len(data)-max+len(head):]...)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

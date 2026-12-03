@@ -6,94 +6,154 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 )
 
-// zootr's Met Zelda (v0.17.0) skips the field's first-arrival event: no clock, no field music, no owl.
-// The state below cannot occur in a vanilla quest order, so the fix is a no-op once zootr fixes it.
-var fieldStuck = []struct{ node, value string }{
-	{"state:Step_Goto_HyruleCastle", "Complete"},
-	{"state:HavePlayedEvent.Dm_Kokiri_0155", "true"},
-	{"state:HavePlayedEvent.Dm_HrlField_0000", "false"},
+// zootr's Met Zelda (v0.17.0) puts Goto_HyruleCastle at Complete, so the field's first-arrival event never runs:
+// no clock, no field music, the first-visit sky. A vanilla quest reaches Complete only after that event, so with
+// Complete each repair below is a no-op unless the event was skipped.
+const questNode = "state:Step_Goto_HyruleCastle"
+
+type fieldRepair struct {
+	name, node, stuck string
+	steps             [][]string
+	// undo runs when a step fails, so the next poll tries again
+	undo []string
 }
 
-// What the arrival event leaves. Dm_HrlField_0000 last: it ends the stuck state, so a failed step retries.
-var fieldFix = [][]string{
-	{"set", "HyruleField_ArriveEntrance", "true"},
-	{"set", "HyruleField_ChangeENV", "false"},
-	{"set", "HavePlayedEvent.Dm_HrlField_0005", "true"},
-	{"set", "HavePlayedEvent.Dm_HrlField_0010", "true"},
-	// the clock starts only after a set-time call
-	{"dev", "time", "7"},
-	{"set", "HavePlayedEvent.Dm_HrlField_0000", "true"},
+var fieldRepairs = []fieldRepair{
+	{
+		// BGMGeneralParam: no field music from Saria's farewell (Dm_Kokiri_0155) until this flag
+		name: "music", node: "state:HavePlayedEvent.Dm_HrlField_0000", stuck: "false",
+		steps: [][]string{
+			{"set", "HavePlayedEvent.Dm_HrlField_0005", "true"},
+			{"set", "HavePlayedEvent.Dm_HrlField_0010", "true"},
+			{"set", "HavePlayedEvent.Dm_HrlField_0000", "true"},
+		},
+	},
+	{
+		// Saria's farewell sets it again after this repair, so it is not one-shot
+		name: "sky", node: "state:HyruleField_ChangeENV", stuck: "true",
+		steps: [][]string{{"set", "HyruleField_ChangeENV", "false"}},
+	},
+	{
+		// the flag alone left the clock stopped: it starts at a set-time call made after the flag
+		name: "clock", node: "state:HyruleField_ArriveEntrance", stuck: "false",
+		steps: [][]string{
+			{"set", "HyruleField_ArriveEntrance", "true"},
+			{"dev", "time", "7"},
+		},
+		undo: []string{"set", "HyruleField_ArriveEntrance", "false"},
+	},
 }
 
-func fieldIsStuck(out []byte) (bool, error) {
+func fieldValues(out []byte) (map[string]string, error) {
 	var v struct {
 		Values []struct{ ID, Value string }
 	}
 	if err := json.Unmarshal(out, &v); err != nil {
-		return false, err
+		return nil, err
 	}
 	got := map[string]string{}
 	for _, x := range v.Values {
 		got[x.ID] = x.Value
 	}
-	for _, s := range fieldStuck {
-		val, ok := got[s.node]
-		if !ok {
-			return false, fmt.Errorf("no value for %s", s.node)
-		}
-		if val != s.value {
-			return false, nil
+	for _, n := range fieldNodes() {
+		if _, ok := got[n]; !ok {
+			return nil, fmt.Errorf("no value for %s", n)
 		}
 	}
-	return true, nil
+	return got, nil
 }
 
-// fixField polls the running game and applies fieldFix once the stuck state shows.
-func (r *runner) fixField(ctx context.Context) {
-	args := []string{"flagmap", "--json", "live"}
-	for _, s := range fieldStuck {
-		args = append(args, s.node)
+func fieldNodes() []string {
+	n := []string{questNode}
+	for _, f := range fieldRepairs {
+		n = append(n, f.node)
 	}
-	lastErr := ""
+	return n
+}
+
+// stuckRepairs: the repairs a game state needs
+func stuckRepairs(v map[string]string) []fieldRepair {
+	if v[questNode] != "Complete" {
+		return nil
+	}
+	var out []fieldRepair
+	for _, f := range fieldRepairs {
+		if v[f.node] == f.stuck {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// inPlay: `zootr dev state` says a save is loaded and Link is free (the title screen has no map; dev requests need Link)
+func inPlay(out []byte) bool {
+	s := strings.TrimSpace(string(out))
+	map_, rest, ok := strings.Cut(s, " as ")
+	return ok && map_ != "" && !strings.Contains(rest, ",") && (rest == "child" || rest == "adult")
+}
+
+// fixField polls the running game for the whole session and applies the repairs it needs.
+func (r *runner) fixField(ctx context.Context) {
+	read := append([]string{"flagmap", "--json", "live"}, fieldNodes()...)
+	last := ""
+	report := func(s string) {
+		if s != last {
+			r.note("field fix: %s", s)
+			last = s
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(15 * time.Second):
 		}
-		out, err := r.zootr(ctx, args...)
-		stuck := false
+		out, err := r.zootr(ctx, read...)
+		var v map[string]string
 		if err == nil {
-			stuck, err = fieldIsStuck(out)
+			v, err = fieldValues(out)
 		}
 		if err != nil {
-			if e := err.Error(); e != lastErr {
-				fmt.Fprintf(r.log, "field fix: read: %v: %s\n", err, bytes.TrimSpace(out))
-				lastErr = e
-			}
+			report(fmt.Sprintf("read: %v: %s", err, bytes.TrimSpace(out)))
 			continue
 		}
-		lastErr = ""
-		if !stuck {
+		need := stuckRepairs(v)
+		if len(need) == 0 {
+			report(fmt.Sprintf("nothing to do %v", v))
 			continue
 		}
-		fmt.Fprintln(r.log, "field fix: Met Zelda skipped the field's arrival, applying its flags")
-		ok := true
-		for _, step := range fieldFix {
-			if out, err := r.zootr(ctx, step...); err != nil {
-				fmt.Fprintf(r.log, "field fix: %v: %v: %s\n", step, err, bytes.TrimSpace(out))
-				ok = false
-				break
-			}
+		if out, err := r.zootr(ctx, "dev", "state"); err != nil || !inPlay(out) {
+			report(fmt.Sprintf("waiting for play (%v): %s", err, bytes.TrimSpace(out)))
+			continue
 		}
-		if ok {
-			r.say("Hyrule Field fixed (clock and music): go out of the field and in again")
-			return
+		for _, f := range need {
+			if err := r.repair(ctx, f); err != nil {
+				report(fmt.Sprintf("%s: %v", f.name, err))
+				continue
+			}
+			r.note("field fix: %s repaired", f.name)
+			last = ""
+			if f.name != "sky" {
+				r.say("Hyrule Field: %s fixed", f.name)
+			}
 		}
 	}
+}
+
+func (r *runner) repair(ctx context.Context, f fieldRepair) error {
+	for _, step := range f.steps {
+		if out, err := r.zootr(ctx, step...); err != nil {
+			if f.undo != nil {
+				r.zootr(ctx, f.undo...)
+			}
+			return fmt.Errorf("%v: %v: %s", step, err, bytes.TrimSpace(out))
+		}
+	}
+	return nil
 }
 
 func (r *runner) zootr(ctx context.Context, args ...string) ([]byte, error) {
