@@ -67,3 +67,23 @@ func TestGameFromInfo(t *testing.T) {
 		t.Error("an old builder's answer counts as built")
 	}
 }
+
+func TestCleanBuilds(t *testing.T) {
+	b := t.TempDir()
+	for _, d := range []string{"default", "feb1", "2018"} {
+		os.MkdirAll(filepath.Join(b, d, "data"), 0o755)
+	}
+	os.WriteFile(filepath.Join(b, "note.txt"), nil, 0o644)
+	gone := cleanBuilds(b, filepath.Join(b, "2018"))
+	if len(gone) != 2 {
+		t.Errorf("removed %v", gone)
+	}
+	for _, keep := range []string{"2018", "note.txt"} {
+		if _, err := os.Stat(filepath.Join(b, keep)); err != nil {
+			t.Errorf("%s removed", keep)
+		}
+	}
+	if cleanBuilds(filepath.Join(b, "none"), "") != nil {
+		t.Error("a missing builds folder")
+	}
+}

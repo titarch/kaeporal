@@ -204,6 +204,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		return errors.New("Longshot says the game is not built for this seed: the log has the build's lines")
 	}
 	r.game = game
+	if gone := cleanBuilds(filepath.Join(l.Version(), "builds"), filepath.Dir(game)); len(gone) > 0 {
+		r.note("removed the old game folders %v", gone)
+	}
 	if err := r.zootrConfig(cfg); err != nil {
 		return err
 	}
@@ -435,6 +438,26 @@ func gameFromInfo(out []byte) (string, bool) {
 		return "", false
 	}
 	return filepath.Join(info.Build.Folder, exe("longshot-game")), info.Build.Present && info.Build.UpToDate
+}
+
+// cleanBuilds removes every game folder in builds but keep: Longshot 4 builds a profile's code mods into a folder of
+// their own, about 1.5 GB per seed.
+func cleanBuilds(builds, keep string) []string {
+	entries, err := os.ReadDir(builds)
+	if err != nil {
+		return nil
+	}
+	var gone []string
+	for _, e := range entries {
+		p := filepath.Join(builds, e.Name())
+		if !e.IsDir() || filepath.Clean(p) == filepath.Clean(keep) {
+			continue
+		}
+		if os.RemoveAll(p) == nil {
+			gone = append(gone, e.Name())
+		}
+	}
+	return gone
 }
 
 // LONGSHOT_ROOT makes the builder compile the game's Rust itself (fails on a release's tree): dev checkout only

@@ -8,7 +8,6 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 
 - A zootr start never sets `IsVisitLocation.KokiriForest` and, with Met Zelda, `IsVisitLocation.HyruleField`. Without the first, every map page says "Unavailable right now". Without the second, the field's page says "???". kaeporal's field fix sets both. Tell zootr.
 - Without `skip_cutscenes`, Hyrule Field still starts with no music and a fixed sun. zootr's `clock` does not start the clock. kaeporal's field fix repairs both. Tell zootr.
-- Each seed leaves its old Longshot build folder (about 1.5 GB). kaeporal must delete it after a new build.
 - The room does not send an item from a player's own world. Use `just give`.
 - Darunia gives no check when Dodongo's Cavern opened before his dance.
 
