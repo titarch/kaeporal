@@ -130,15 +130,3 @@ func TestReplaceFold(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
-
-func TestShaderCache(t *testing.T) {
-	dir := t.TempDir()
-	if shaderCache(dir) != "" {
-		t.Error("found a shader cache in an empty cache")
-	}
-	d := filepath.Join(dir, "shaders", "translator", "driver")
-	os.MkdirAll(d, 0o755)
-	if got := shaderCache(dir); got != d {
-		t.Errorf("got %q", got)
-	}
-}

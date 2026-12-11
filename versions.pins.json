@@ -1,16 +1,16 @@
 {
   "longshot": {
-    "version": "nightly-895-22d0d200",
+    "version": "v4.1.0",
     "assets": {
-      "windows": {"url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/nightly-895-22d0d200/longshot-builder-nightly-895-22d0d200-windows-x64.exe", "sha256": "e63ded7c1543cc36e10b5018b9a5de57e3e0e4e2fc88e4035e697d8b683faffd"},
-      "linux": {"url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/nightly-895-22d0d200/longshot-builder-nightly-895-22d0d200-linux-x64", "sha256": "30ea7472cfa63e0dc24411660be1f46cb1506404b77e84bec55280d4adc000bf"}
+      "windows": {"url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.1.0/longshot-builder-v4.1.0-windows-x64.exe", "sha256": "f49aeff15e1ec2feb23d250b3c569fd6c87f2f1b522bdb8bb9b7320764c4cea1"},
+      "linux": {"url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.1.0/longshot-builder-v4.1.0-linux-x64", "sha256": "081fc1a2992cad8ccbb45534335713b385d7015c6672481832bf24ca1c1e523f"}
     }
   },
   "zootr": {
-    "version": "v0.17.0",
+    "version": "v0.33.0",
     "assets": {
-      "windows": {"url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.17.0/zootr-windows-x86_64.zip", "sha256": "f8cd5ae76aef74e02253554c058bf6ddd83bbcdd66aa8ccdb057a95fbe587f52", "exe": "zootr.exe"},
-      "linux": {"url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.17.0/zootr-linux-x86_64.tar.gz", "sha256": "8803b91a68b18ef636661ceaee31148020105910025dba57c420a72dc4935875", "exe": "zootr"}
+      "windows": {"url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.33.0/zootr-windows-x86_64.zip", "sha256": "286b101f85ba112fb032065684859b4904f3dfed2e78ba2f5949586658ef792b", "exe": "zootr.exe"},
+      "linux": {"url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.33.0/zootr-linux-x86_64.tar.gz", "sha256": "427631fe7d2862a79ce60bd5365d6d3b51815dc196bfbf00279535e06f9f49ca", "exe": "zootr"}
     }
   }
 }

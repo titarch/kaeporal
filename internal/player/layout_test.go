@@ -9,24 +9,24 @@ import (
 )
 
 func TestDecide(t *testing.T) {
-	now := State{Zootr: "z1", Longshot: "l1", Built: "l1|h1", Tree: "l1|h1", Game: "AP_1"}
+	now := State{Zootr: "z1", Longshot: "l1", Built: "l1", Game: "AP_1"}
 	cases := []struct {
-		name           string
-		st             State
-		z, l, stamp, g string
-		built          bool
-		want           Plan
+		name    string
+		st      State
+		z, l, g string
+		built   bool
+		want    Plan
 	}{
-		{"nothing new", now, "z1", "l1", "l1|h1", "AP_1", true, Plan{}},
-		{"new game", now, "z1", "l1", "l1|h1", "AP_2", true, Plan{Slot: true, Update: true}},
-		{"new longshot", now, "z1", "l2", "l2|h1", "AP_1", true, Plan{Longshot: true, Build: true}},
-		{"new hotpatch set", now, "z1", "l1", "l1|h2", "AP_1", true, Plan{Build: true}},
-		{"new zootr", now, "z2", "l1", "l1|h1", "AP_1", true, Plan{Zootr: true}},
-		{"first start", State{}, "z1", "l1", "l1|h1", "AP_1", false, Plan{Zootr: true, Longshot: true, Slot: true, Build: true}},
-		{"game folder gone", now, "z1", "l1", "l1|h1", "AP_1", false, Plan{Build: true}},
+		{"nothing new", now, "z1", "l1", "AP_1", true, Plan{}},
+		{"new game", now, "z1", "l1", "AP_2", true, Plan{Slot: true, Update: true}},
+		{"new longshot", now, "z1", "l2", "AP_1", true, Plan{Longshot: true, Build: true}},
+		{"built by an older kaeporal", State{Zootr: "z1", Longshot: "l1", Built: "l1|h1", Game: "AP_1"}, "z1", "l1", "AP_1", true, Plan{Build: true}},
+		{"new zootr", now, "z2", "l1", "AP_1", true, Plan{Zootr: true}},
+		{"first start", State{}, "z1", "l1", "AP_1", false, Plan{Zootr: true, Longshot: true, Slot: true, Build: true}},
+		{"game folder gone", now, "z1", "l1", "AP_1", false, Plan{Build: true}},
 	}
 	for _, c := range cases {
-		if got := Decide(c.st, c.z, c.l, c.stamp, c.g, c.built); got != c.want {
+		if got := Decide(c.st, c.z, c.l, c.g, c.built); got != c.want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 	}

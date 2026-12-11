@@ -2,8 +2,8 @@ FROM debian:bookworm-slim
 
 ARG AP_VERSION=0.6.8
 ARG AP_SHA256=c7ac311d8fe9c4d9c933f64be2c0b8742621e3e96b43697173157d1225017270
-ARG ZNX_VERSION=v0.17.0
-ARG ZNX_SHA256=5c4f17a5b915b22e7756924243f4cf205181984ae9c98dc0828bcaf8f2081c4a
+ARG ZNX_VERSION=v0.33.0
+ARG ZNX_SHA256=e57ff2e761db925af0d0800510d5d5569383b05f8c75ef354ec7bca04b658220
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \

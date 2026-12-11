@@ -45,19 +45,16 @@ func exe(name string) string {
 	return name
 }
 
-func (l Layout) Config() string      { return filepath.Join(l.Root, "config.json") }
-func (l Layout) State() string       { return filepath.Join(l.Root, "state.json") }
-func (l Layout) Tools() string       { return filepath.Join(l.Root, "tools") }
-func (l Layout) Zootr() string       { return filepath.Join(l.Tools(), exe("zootr")) }
-func (l Layout) ZootrConfig() string { return filepath.Join(l.Tools(), "zootr-config.json") }
-func (l Layout) Version() string     { return filepath.Join(l.Root, "longshot") }
-func (l Layout) Builder() string     { return filepath.Join(l.Version(), exe("longshot-builder")) }
-func (l Layout) Game() string {
-	return filepath.Join(l.Version(), "builds", "default", exe("longshot"))
-}
+func (l Layout) Config() string       { return filepath.Join(l.Root, "config.json") }
+func (l Layout) State() string        { return filepath.Join(l.Root, "state.json") }
+func (l Layout) Tools() string        { return filepath.Join(l.Root, "tools") }
+func (l Layout) Zootr() string        { return filepath.Join(l.Tools(), exe("zootr")) }
+func (l Layout) ZootrConfig() string  { return filepath.Join(l.Tools(), "zootr-config.json") }
+func (l Layout) Version() string      { return filepath.Join(l.Root, "longshot") }
+func (l Layout) Builder() string      { return filepath.Join(l.Version(), exe("longshot-builder")) }
 func (l Layout) Profile() string      { return filepath.Join(l.Root, "profile") }
 func (l Layout) Cache() string        { return filepath.Join(l.Root, "cache") }
-func (l Layout) Tree() string         { return filepath.Join(l.Root, "tree") }
+func (l Layout) Trust() string        { return filepath.Join(l.Profile(), "trust.json") }
 func (l Layout) Mods() string         { return filepath.Join(l.Profile(), "mods") }
 func (l Layout) SeedMod() string      { return filepath.Join(l.Mods(), "zootr") }
 func (l Layout) Slots() string        { return filepath.Join(l.Root, "slots") }
@@ -89,7 +86,6 @@ type State struct {
 	Zootr    string `json:"zootr"`
 	Longshot string `json:"longshot"`
 	Built    string `json:"built"`
-	Tree     string `json:"tree"`
 	Game     string `json:"game"`
 }
 
@@ -145,12 +141,11 @@ type Plan struct {
 	Zootr, Longshot, Slot, Build, Update bool
 }
 
-// Decide compares the state with the wanted versions and game. stamp names the tree a build must come from (the
-// builder's version and the hotpatches); built says whether the game folder exists.
-func Decide(st State, zootr, longshot, stamp, game string, built bool) Plan {
+// Decide compares the state with the wanted versions and game. built says whether the game folder exists.
+func Decide(st State, zootr, longshot, game string, built bool) Plan {
 	p := Plan{Zootr: st.Zootr != zootr, Longshot: st.Longshot != longshot, Slot: game != "" && st.Game != game}
 	switch {
-	case !built || st.Built != stamp:
+	case !built || st.Built != longshot:
 		p.Build = true
 	case p.Slot:
 		p.Update = true

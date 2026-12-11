@@ -51,6 +51,7 @@ type runner struct {
 	notes []string
 
 	pending []room.Gift
+	game    string // the game program, as the builder names its folder
 }
 
 func (r *runner) say(format string, a ...any) {
@@ -101,6 +102,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	}
 	defer unlock()
 	cleanOld()
+	os.RemoveAll(filepath.Join(l.Root, "tree")) // (the patched tree of kaeporal 0.1.x)
 
 	if cfg, err = r.config(); err != nil {
 		return err
@@ -133,13 +135,11 @@ func Run(ctx context.Context, o Options) (err error) {
 		return fmt.Errorf("the host made this game with zootr %s but versions.json names %s: the host must align them", act.Zootr, v.Zootr.Version)
 	}
 	builderSrc, longshot := os.Getenv("KAEPORAL_BUILDER"), v.Longshot.Version
-	stamp := longshot + "|" + hotpatchSet()
 	if builderSrc != "" {
 		longshot = "override:" + builderSrc
-		stamp = longshot
 	}
-	_, gerr := os.Stat(l.Game())
-	p := Decide(st, v.Zootr.Version, longshot, stamp, act.Game, gerr == nil)
+	_, built := r.buildInfo(ctx)
+	p := Decide(st, v.Zootr.Version, longshot, act.Game, built)
 	if _, err := os.Stat(l.Zootr()); err != nil {
 		p.Zootr = true
 	}
@@ -169,21 +169,15 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := writeJSON(l.State(), st); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(l.Tree(), "VERSION")); builderSrc == "" && (st.Tree != stamp || err != nil) {
-		if err := r.prepareTree(ctx, v.Longshot.Version); err != nil {
-			return err
-		}
-		st.Tree = stamp
-		if err := writeJSON(l.State(), st); err != nil {
-			return err
-		}
-	}
 	if err := r.zootrConfig(cfg); err != nil {
 		return err
 	}
 	if p.Slot {
 		if err := r.slot(ctx, cfg, act); err != nil {
 			return err
+		}
+		if err := r.trustSeed(ctx); err != nil {
+			return fmt.Errorf("accepting the seed's code: %w", err)
 		}
 	}
 	switch {
@@ -192,10 +186,10 @@ func Run(ctx context.Context, o Options) (err error) {
 		if err := r.builder(ctx, "build", "--profile", l.Profile(), "--game", cfg.Dump, "--language", cfg.Language); err != nil {
 			return err
 		}
-		st.Built = stamp
+		st.Built = longshot
 	case p.Update:
 		r.say("rebuilding the game for the new seed")
-		if err := r.builder(ctx, "update", "--profile", l.Profile()); err != nil {
+		if err := r.builder(ctx, "build", "--profile", l.Profile()); err != nil {
 			return err
 		}
 	}
@@ -203,6 +197,14 @@ func Run(ctx context.Context, o Options) (err error) {
 		st.Game = act.Game
 	}
 	if err := writeJSON(l.State(), st); err != nil {
+		return err
+	}
+	game, ok := r.buildInfo(ctx)
+	if !ok {
+		return errors.New("Longshot says the game is not built for this seed: the log has the build's lines")
+	}
+	r.game = game
+	if err := r.zootrConfig(cfg); err != nil {
 		return err
 	}
 	r.pending = r.gifts(ctx, cfg.Invite, act.Game)
@@ -369,11 +371,15 @@ func archiveExt(url string) string {
 
 func (r *runner) zootrConfig(cfg Config) error {
 	l := r.Layout
+	app := r.game
+	if app == "" {
+		app = filepath.Join(l.Version(), "builds", "default", exe("longshot-game")) // (not built yet: rewritten after the build)
+	}
 	return writeJSON(l.ZootrConfig(), map[string]any{
 		"game":   cfg.Dump,
 		"picked": "kaeporal",
 		"targets": []map[string]any{{
-			"name": "kaeporal", "app": l.Game(), "mod_dir": l.SeedMod(), "bridge": l.Bridge(),
+			"name": "kaeporal", "app": app, "mod_dir": l.SeedMod(), "bridge": l.Bridge(),
 		}},
 	})
 }
@@ -397,57 +403,47 @@ func (r *runner) slot(ctx context.Context, cfg Config, a room.Active) error {
 	return os.WriteFile(filepath.Join(l.SeedMod(), "mod.json"), []byte("{}\n"), 0o644)
 }
 
-// builder runs longshot-builder on kaeporal's patched tree (or KAEPORAL_BUILDER_ROOT, a developer's checkout).
+// builder runs longshot-builder on the tree it carries (or KAEPORAL_BUILDER_ROOT, a developer's checkout).
 func (r *runner) builder(ctx context.Context, args ...string) error {
-	root := os.Getenv("KAEPORAL_BUILDER_ROOT")
-	if root == "" {
-		root = r.Layout.Tree()
-	}
-	args = append(args, "--root", root, "--cache", r.Layout.Cache())
-	return r.exec(ctx, nil, r.Layout.Builder(), args...)
+	// text output = no builder window
+	return r.exec(ctx, r.builderEnv(), r.Layout.Builder(), append(args, "--output", "text")...)
 }
 
-// prepareTree unpacks the builder's sources, mirrors them into a new tree, applies the hotpatches still needed, and
-// only then puts the new tree in place: a run stopped half-way leaves the old tree, never a partial one.
-func (r *runner) prepareTree(ctx context.Context, version string) error {
+// buildInfo asks the builder for the profile's game program (Longshot 4 names the folder after the profile's code mods)
+// and whether it is built and current. No answer (no builder yet, an old one): not built.
+func (r *runner) buildInfo(ctx context.Context) (string, bool) {
 	l := r.Layout
-	if err := r.exec(ctx, nil, l.Builder(), "sources", "--cache", l.Cache()); err != nil {
-		return fmt.Errorf("unpacking Longshot's sources: %w", err)
-	}
-	src, err := carriedTree(l.Cache(), version)
+	cmd := exec.CommandContext(ctx, l.Builder(), "info", "--profile", l.Profile(), "--output", "json")
+	cmd.Env = append(r.env(), r.builderEnv()...)
+	cmd.Dir = l.Root
+	out, err := cmd.Output()
 	if err != nil {
-		return err
+		return "", false
 	}
-	next := l.Tree() + ".new"
-	if err := linkTree(src, next); err != nil {
-		return err
-	}
-	for _, h := range hotpatches {
-		changed, err := h.apply(next)
-		if err != nil {
-			return fmt.Errorf("hotpatch %s: %w", h.name, err)
-		}
-		if changed {
-			r.say("hotpatch applied: %s", h.name)
-		}
-	}
-	if err := os.RemoveAll(l.Tree()); err != nil {
-		return err
-	}
-	return os.Rename(next, l.Tree())
+	return gameFromInfo(out)
 }
 
-// shaderCache is the shader cache folder the build prepared into (<cache>/shaders/<translator>/<driver>/, the newest),
-// which play would name to the game; "" when there is none yet.
-func shaderCache(cache string) string {
-	dirs, _ := filepath.Glob(filepath.Join(cache, "shaders", "*", "*"))
-	best, bestT := "", int64(0)
-	for _, d := range dirs {
-		if st, err := os.Stat(d); err == nil && st.IsDir() && st.ModTime().UnixNano() > bestT {
-			best, bestT = d, st.ModTime().UnixNano()
-		}
+func gameFromInfo(out []byte) (string, bool) {
+	var info struct {
+		Build struct {
+			Folder   string `json:"folder"`
+			Present  bool   `json:"present"`
+			UpToDate bool   `json:"up_to_date"`
+		} `json:"build"`
 	}
-	return best
+	if json.Unmarshal(out, &info) != nil || info.Build.Folder == "" {
+		return "", false
+	}
+	return filepath.Join(info.Build.Folder, exe("longshot-game")), info.Build.Present && info.Build.UpToDate
+}
+
+// LONGSHOT_ROOT makes the builder compile the game's Rust itself (fails on a release's tree): dev checkout only
+func (r *runner) builderEnv() []string {
+	env := []string{"LONGSHOT_CACHE=" + r.Layout.Cache()}
+	if root := os.Getenv("KAEPORAL_BUILDER_ROOT"); root != "" {
+		env = append(env, "LONGSHOT_ROOT="+root)
+	}
+	return env
 }
 
 func (r *runner) env() []string {
@@ -521,14 +517,10 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 		}
 	}
 	r.say("starting the game")
-	// started directly, as `play` does: play's own up-to-date check knows only its carried tree, not the patched one
-	game := exec.CommandContext(ctx, l.Game())
-	game.Env = append(r.env(), "LONGSHOT_PROFILE="+l.Profile(), "HOS_CONTROL="+bridge, "HOS_CONTROL_MEM=rw", "HOS_MODS="+l.Mods())
-	if sc := shaderCache(l.Cache()); sc != "" {
-		// (the shaders the build prepared: without it the game uses its own cache/ and prepares them again)
-		game.Env = append(game.Env, "LONGSHOT_SHADER_CACHE="+sc)
-	}
-	game.Dir = filepath.Dir(l.Game())
+	// Longshot 4's game starts only through the builder, which also serves the bridge
+	game := exec.CommandContext(ctx, l.Builder(), "play", "--profile", l.Profile(), "--output", "text")
+	game.Env = append(append(r.env(), r.builderEnv()...), "HOS_CONTROL="+bridge, "HOS_CONTROL_MEM=rw")
+	game.Dir = l.Root
 	game.Stdout, game.Stderr = r.log, r.log
 	if err := game.Start(); err != nil {
 		return err
