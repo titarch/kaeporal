@@ -13,10 +13,11 @@ import (
 	"time"
 )
 
-// MaxLog caps one uploaded log; KeepLogs is how many each player keeps.
+// MaxLog caps one uploaded log; KeepLogs is how many each player keeps; MaxStatus caps a live status.
 const (
-	MaxLog   = 20 << 20
-	KeepLogs = 20
+	MaxLog    = 20 << 20
+	KeepLogs  = 20
+	MaxStatus = 64 << 10
 )
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
@@ -90,6 +91,52 @@ func Uploads(dir string, root fs.FS) http.Handler {
 	})
 }
 
+// Status takes POST /status/<player> from a player of the current game: a JSON status (docs/host-fixes.md) that
+// replaces dir/<player>/status.json.
+func Status(dir string, root fs.FS) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		raw := strings.TrimPrefix(r.URL.Path, "/status/")
+		player := safeName(raw)
+		if player == "" || strings.Contains(raw, "/") || !players(root)[raw] {
+			http.NotFound(w, r)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxStatus))
+		if err != nil || !json.Valid(body) {
+			http.Error(w, "not a status", http.StatusBadRequest)
+			return
+		}
+		pdir := filepath.Join(dir, player)
+		if err := os.MkdirAll(pdir, 0o755); err != nil {
+			http.Error(w, "cannot store", http.StatusInternalServerError)
+			return
+		}
+		tmp, err := os.CreateTemp(pdir, ".status-*")
+		if err != nil {
+			http.Error(w, "cannot store", http.StatusInternalServerError)
+			return
+		}
+		defer os.Remove(tmp.Name())
+		_, err = tmp.Write(body)
+		if cerr := tmp.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil {
+			err = os.Rename(tmp.Name(), filepath.Join(pdir, "status.json"))
+		}
+		if err != nil {
+			http.Error(w, "cannot store", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
 func prune(dir string, keep int) {
 	logs, _ := filepath.Glob(filepath.Join(dir, "*.log"))
 	sort.Strings(logs)
@@ -99,7 +146,8 @@ func prune(dir string, keep int) {
 	}
 }
 
-// Mux serves root read-only and, when logs is not "", takes the current players' uploads under /logs/.
+// Mux serves root read-only and, when logs is not "", takes the current players' logs under /logs/ and live statuses
+// under /status/.
 func Mux(root fs.FS, logs string) http.Handler {
 	files := Handler(root)
 	if logs == "" {
@@ -107,6 +155,7 @@ func Mux(root fs.FS, logs string) http.Handler {
 	}
 	m := http.NewServeMux()
 	m.Handle("/logs/", Uploads(logs, root))
+	m.Handle("/status/", Status(logs, root))
 	m.Handle("/", files)
 	return m
 }

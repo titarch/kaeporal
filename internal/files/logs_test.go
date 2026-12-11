@@ -84,3 +84,28 @@ func TestSafeName(t *testing.T) {
 		}
 	}
 }
+
+func TestStatus(t *testing.T) {
+	dir := t.TempDir()
+	h := Mux(fstest.MapFS{"active.json": {Data: []byte(`{"slots":{"Player 2":{}}}`)}}, dir)
+	for i, body := range []string{`{"state":"a"}`, `{"state":"b"}`} {
+		if c := post(h, "/status/Player%202", body); c != http.StatusNoContent {
+			t.Fatalf("status %d: %d", i, c)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "Player_2", "status.json")); string(b) != `{"state":"b"}` {
+		t.Errorf("the newest status replaces the last: %q", b)
+	}
+	for path, body := range map[string]string{
+		"/status/Player%202": "not json",
+		"/status/Stranger":   `{}`,
+		"/status/a/b":        `{}`,
+	} {
+		if c := post(h, path, body); c < 300 {
+			t.Errorf("%s %q accepted: %d", path, body, c)
+		}
+	}
+	if c := post(h, "/status/Player%202", `{"x":"`+strings.Repeat("x", MaxStatus)+`"}`); c < 300 {
+		t.Errorf("oversized status accepted: %d", c)
+	}
+}

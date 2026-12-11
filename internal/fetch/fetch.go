@@ -97,6 +97,15 @@ var client = &http.Client{
 }
 
 // allowed: https, or plain http to this PC only (the tests' servers).
+// StatusError is an answer other than the one wanted.
+type StatusError struct {
+	URL    string
+	Code   int
+	Status string
+}
+
+func (e *StatusError) Error() string { return e.URL + ": " + e.Status }
+
 func allowed(u *url.URL) bool {
 	return u.Scheme == "https" || (u.Scheme == "http" && u.Hostname() == "127.0.0.1")
 }
@@ -121,7 +130,7 @@ func do(ctx context.Context, raw string, header http.Header) (*http.Response, er
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+		return nil, &StatusError{URL: url, Code: resp.StatusCode, Status: resp.Status}
 	}
 	return resp, nil
 }
@@ -224,7 +233,7 @@ func Post(ctx context.Context, raw string, header http.Header, body []byte) erro
 	}
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("%s: %s", u.Redacted(), resp.Status)
+		return &StatusError{URL: u.Redacted(), Code: resp.StatusCode, Status: resp.Status}
 	}
 	return nil
 }

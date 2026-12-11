@@ -1,69 +1,67 @@
 package player
 
 import (
-	"strings"
+	"slices"
 	"testing"
+
+	"github.com/titarch/kaeporal/internal/room"
 )
 
-func TestStuckRepairs(t *testing.T) {
-	js := func(step, arrival, env, entrance, forest, field string) []byte {
-		return []byte(`{"values":[{"id":"state:Step_Goto_HyruleCastle","value":"` + step +
-			`"},{"id":"state:HavePlayedEvent.Dm_HrlField_0000","value":"` + arrival +
-			`"},{"id":"state:HyruleField_ChangeENV","value":"` + env +
-			`"},{"id":"state:HyruleField_ArriveEntrance","value":"` + entrance +
-			`"},{"id":"state:IsVisitLocation.KokiriForest","value":"` + forest +
-			`"},{"id":"state:IsVisitLocation.HyruleField","value":"` + field + `"}]}`)
+func TestFieldRules(t *testing.T) {
+	ok := map[string]string{"Step_Goto_HyruleCastle": "Complete", "HavePlayedEvent.Dm_HrlField_0000": "true",
+		"HyruleField_ChangeENV": "false", "HyruleField_ArriveEntrance": "true",
+		"IsVisitLocation.KokiriForest": "true", "IsVisitLocation.HyruleField": "true"}
+	with := func(k, v string) map[string]string {
+		m := map[string]string{}
+		for a, b := range ok {
+			m[a] = b
+		}
+		m[k] = v
+		return m
+	}
+	ids := func(fs []room.Fix) (out []int) {
+		for _, f := range fs {
+			out = append(out, f.ID)
+		}
+		return out
 	}
 	for _, c := range []struct {
-		in   []byte
-		want string
+		v    map[string]string
+		want []int
 	}{
-		{js("Complete", "false", "true", "false", "false", "false"), "music sky clock map field map"},
-		{js("Complete", "true", "false", "false", "true", "true"), "clock"},
-		{js("Complete", "true", "true", "true", "true", "true"), "sky"},
-		{js("Complete", "true", "false", "true", "false", "true"), "map"},
-		{js("Complete", "true", "false", "true", "true", "true"), ""},
-		{js("Step01", "false", "true", "false", "false", "false"), ""},
+		{ok, nil},
+		{with("HavePlayedEvent.Dm_HrlField_0000", "false"), []int{-1}},
+		{with("HyruleField_ChangeENV", "true"), []int{-2}},
+		{with("IsVisitLocation.KokiriForest", "false"), []int{-4}},
+		{with("Step_Goto_HyruleCastle", "Step01"), nil},
+		{map[string]string{"Step_Goto_HyruleCastle": "Complete"}, nil}, // (values not read: no repair)
 	} {
-		v, err := fieldValues(c.in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var names []string
-		for _, f := range stuckRepairs(v) {
-			names = append(names, f.name)
-		}
-		if got := strings.Join(names, " "); got != c.want {
-			t.Errorf("%s: %q, want %q", c.in, got, c.want)
+		if got := ids(due(builtinFixes, c.v, nil)); !slices.Equal(got, c.want) {
+			t.Errorf("%v: got %v, want %v", c.v, got, c.want)
 		}
 	}
-	for _, bad := range []string{"", "not json", `{"values":[]}`} {
-		if _, err := fieldValues([]byte(bad)); err == nil {
-			t.Errorf("%q accepted", bad)
+	for _, f := range builtinFixes {
+		if f.Once || f.ID >= 0 {
+			t.Errorf("built-in %d: a rule with an id below 0", f.ID)
+		}
+		g := f
+		g.ID = -f.ID
+		if err := g.Check(); err != nil {
+			t.Errorf("built-in %d: %v", f.ID, err)
 		}
 	}
-}
-
-func TestRepairOrder(t *testing.T) {
-	for _, f := range fieldRepairs {
-		last := strings.Join(f.steps[len(f.steps)-1], " ")
-		switch f.name {
-		case "music":
-			if last != "set HavePlayedEvent.Dm_HrlField_0000 true" {
-				t.Errorf("music: the polled flag must go last: %s", last)
-			}
-		case "clock":
-			if strings.Join(f.steps[0], " ") != "set HyruleField_ArriveEntrance true" {
-				t.Errorf("clock: %v", f.steps)
-			}
-		}
+	music := builtinFixes[0].Do[len(builtinFixes[0].Do)-1].Name
+	if music != "HavePlayedEvent.Dm_HrlField_0000" {
+		t.Errorf("the music repair's polled flag must go last: %s", music)
 	}
 }
 
 func TestInPlay(t *testing.T) {
 	for in, want := range map[string]bool{
-		"HyruleField_Child as child\n":        true,
-		"KokiriForest as adult":               true,
+		"HyruleField_Child as child\n": true,
+		"KokiriForest as adult":        true,
+		"HyruleField_Adult as adult\nrescues: 0, last good arrival HyruleField_Adult/X": true,
+		"Market as child, event playing\nrescues: 0":                                    false,
 		" as child":                           false,
 		"HyruleField_Child as child, loading": false,
 		"Market as child, event playing":      false,

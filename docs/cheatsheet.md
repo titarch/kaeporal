@@ -63,8 +63,24 @@ Some checks cannot be reached in the game, or the client does not send them. The
 1. Find the check's exact name in the spoiler (`unzip -p host/room/games/<game>.zip '*Spoiler*'`).
 2. Mark it found: `just recover <player> <check name>`. The room sends its item to whoever owns the item.
 3. If the item is for the same player, the room cannot send it: zootr's client takes no items from its own world. Give
-   it in the player's game: `just give <player> <item actor>`. Get the actor name from `zootr items`. Kaeporal gives
-   it once, at the player's next start, when Link is free.
+   it in the player's game: `just give <player> <item actor>`. Get the actor name from `zootr items`. The player's
+   kaeporal gives it once, about 15 seconds later, when Link is free. The player does not restart.
+
+## Host: fix a guest's game while they play
+
+The fixes are signed with the key of `versions.json` ([how it works](host-fixes.md)). The guest's kaeporal applies a fix
+about 15 seconds after you publish it, when Link is free, and shows its note.
+
+| What | Command |
+|---|---|
+| Set a game value one time | `just fix <player> set <name> <value> [when <name>=<value>] note <text>` |
+| Set a value each time a condition is true | `just rule <player> set <name> <value> when <name>=<value> note <text>` |
+| Give an item one time | `just give <player> <item actor>` |
+| See the guest's game: map, age, kaeporal's last lines | `just peek <player>` |
+| Add game values to that view | `just read <player> <name>...` |
+| List the fixes of the current game | `just fixes <player>` |
+
+Before the first fix of a session, the guest's kaeporal copies the save folder to `backups/`.
 
 ## Host: release a new kaeporal
 

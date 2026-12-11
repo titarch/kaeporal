@@ -50,8 +50,10 @@ type runner struct {
 	mu    sync.Mutex
 	notes []string
 
-	pending []room.Gift
-	game    string // the game program, as the builder names its folder
+	game       string // the game program, as the builder names its folder
+	invite     invite.Invite
+	hostFixes  bool // the player's yes to the host's fixes
+	sendStatus bool // the player's yes to logs, which covers the live status
 }
 
 func (r *runner) say(format string, a ...any) {
@@ -210,7 +212,9 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := r.zootrConfig(cfg); err != nil {
 		return err
 	}
-	r.pending = r.gifts(ctx, cfg.Invite, act.Game)
+	r.invite = cfg.Invite
+	r.hostFixes = cfg.HostFixes != nil && *cfg.HostFixes
+	r.sendStatus = cfg.SendLogs != nil && *cfg.SendLogs
 	return r.play(ctx, act)
 }
 
@@ -263,6 +267,14 @@ func (r *runner) config() (Config, error) {
 		}
 		yes := !strings.HasPrefix(strings.ToLower(line), "n")
 		cfg.SendLogs = &yes
+	}
+	if cfg.HostFixes == nil {
+		line, err := r.ask("Let the host fix your game while you play (signed fixes: game values and items only)? [Y/n]")
+		if err != nil {
+			return cfg, err
+		}
+		yes := !strings.HasPrefix(strings.ToLower(line), "n")
+		cfg.HostFixes = &yes
 	}
 	return cfg, writeJSON(l.Config(), cfg)
 }
@@ -555,8 +567,7 @@ func (r *runner) play(ctx context.Context, a room.Active) error {
 	defer stop()
 	clientDone := make(chan struct{})
 	go func() { defer close(clientDone); r.client(cctx, a, bridge) }()
-	go r.fixField(cctx)
-	go r.giveGifts(cctx, a.Game, r.pending)
+	go r.fixes(cctx, a.Game)
 	err := <-exited
 	stop()
 	// wait for zootr to be killed, or kaeporal could exit and leave it running

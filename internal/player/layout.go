@@ -55,6 +55,7 @@ func (l Layout) Builder() string      { return filepath.Join(l.Version(), exe("l
 func (l Layout) Profile() string      { return filepath.Join(l.Root, "profile") }
 func (l Layout) Cache() string        { return filepath.Join(l.Root, "cache") }
 func (l Layout) Trust() string        { return filepath.Join(l.Profile(), "trust.json") }
+func (l Layout) Saves() string        { return filepath.Join(l.Profile(), "saves") }
 func (l Layout) Mods() string         { return filepath.Join(l.Profile(), "mods") }
 func (l Layout) SeedMod() string      { return filepath.Join(l.Mods(), "zootr") }
 func (l Layout) Slots() string        { return filepath.Join(l.Root, "slots") }
@@ -74,10 +75,11 @@ func (l Layout) Bridge() string {
 
 // Config is what the player gives once: the invite and the dump.
 type Config struct {
-	Invite   invite.Invite `json:"invite"`
-	Dump     string        `json:"dump"`
-	Language string        `json:"language"`
-	SendLogs *bool         `json:"send_logs"`
+	Invite    invite.Invite `json:"invite"`
+	Dump      string        `json:"dump"`
+	Language  string        `json:"language"`
+	SendLogs  *bool         `json:"send_logs"`
+	HostFixes *bool         `json:"host_fixes"`
 }
 
 // State is what kaeporal last installed.

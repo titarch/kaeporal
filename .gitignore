@@ -6,3 +6,4 @@ host/invites/
 *.kaeporal-invite
 *.key
 versions.src.json
+host/room/fixes.json

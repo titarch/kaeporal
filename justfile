@@ -133,9 +133,33 @@ room-reset:
 play: up
     kaeporal
 
-# give ITEM (an item actor name, as zootr items lists it) once into PLAYER's game at their next start: for an own-world item the room cannot send
-give player item:
-    go run ./cmd/kaeporal gift -public host/room/public {{player}} {{item}}
+# give ITEM (an item actor name, as zootr items lists it) once into PLAYER's running game, signed: for an own-world item the room cannot send
+give player item +note="":
+    go run ./cmd/kaeporal fix {{quote(player)}} give {{item}} {{ if note == "" { "" } else { "note " + note } }}
+
+# a one-time fix in PLAYER's running game, signed: set NAME VALUE [set ...] [when NAME=VALUE]... [note TEXT] (docs/host-fixes.md)
+fix player +args:
+    go run ./cmd/kaeporal fix {{quote(player)}} once {{args}}
+
+# a fix PLAYER's kaeporal applies each time its conditions hold: set NAME VALUE when NAME=VALUE... [note TEXT]
+rule player +args:
+    go run ./cmd/kaeporal fix {{quote(player)}} rule {{args}}
+
+# add game values to PLAYER's live status (just peek)
+read player +names:
+    go run ./cmd/kaeporal fix {{quote(player)}} read {{names}}
+
+# PLAYER's fixes and reads in the current game
+fixes player:
+    go run ./cmd/kaeporal fix {{quote(player)}} list
+
+# PLAYER's newest live status: map, age, the values `just read` asked for, the last kaeporal lines
+peek player:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    f=host/room/logs/"$(echo '{{player}}' | tr -c 'A-Za-z0-9_.\n-' '_')"/status.json
+    [ -f "$f" ] || { echo "no status from {{player}} yet"; exit 1; }
+    python3 -m json.tool "$f"
 
 # mark PLAYER's check LOCATION found in the room (an unreachable check); its item goes out as if found. An item for PLAYER themselves needs `just give` too
 recover player +location:
