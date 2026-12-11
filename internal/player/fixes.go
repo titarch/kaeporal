@@ -190,15 +190,24 @@ func (r *runner) fixes(ctx context.Context, game string) {
 		if !now.Before(host.expires) {
 			host = hostFile{} // (also a file kept from an earlier tick: it stops at its date)
 		}
+		state, _ := r.zootr(ctx, "dev", "state")
+		st.State = strings.TrimSpace(string(state))
 		all := append(append([]room.Fix(nil), builtinFixes...), host.Fixes...)
+		visit, hasVisit := visitFix(state)
+		if hasVisit {
+			all = append(all, visit)
+		}
 		values, errs, err := r.readValues(ctx, names(all, host.Reads))
-		st.Errors = append(st.Errors, errs...)
+		for _, e := range errs {
+			// (an area with no visit flag: nothing to set)
+			if !hasVisit || !strings.HasPrefix(e, visit.When[0].Name+":") {
+				st.Errors = append(st.Errors, e)
+			}
+		}
 		if err != nil {
 			report(fmt.Sprintf("read: %v", err))
 			st.Errors = append(st.Errors, "read: "+err.Error())
 		}
-		state, _ := r.zootr(ctx, "dev", "state")
-		st.State = strings.TrimSpace(string(state))
 		if need := due(all, values, d.IDs); len(need) > 0 && err == nil {
 			if !inPlay(state) {
 				report("waiting for play: " + st.State)

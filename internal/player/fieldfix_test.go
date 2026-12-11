@@ -73,3 +73,23 @@ func TestInPlay(t *testing.T) {
 		}
 	}
 }
+
+func TestVisitFix(t *testing.T) {
+	for state, want := range map[string]string{
+		"InsideJabuJabuBelly as child\nrescues: 0":    "IsVisitLocation.InsideJabuJabuBelly",
+		"HyruleField_Adult as adult":                  "IsVisitLocation.HyruleField",
+		"KokiriForest_Child as child":                 "IsVisitLocation.KokiriForest",
+		"InsideJabuJabuBelly as child, event playing": "",
+		"Title": "",
+	} {
+		f, ok := visitFix([]byte(state))
+		if got := ""; ok {
+			got = f.Do[0].Name
+			if got != want || f.When[0].Name != want || f.Once || f.ID >= 0 {
+				t.Errorf("%q: %+v", state, f)
+			}
+		} else if want != "" {
+			t.Errorf("%q: no rule, want %s", state, want)
+		}
+	}
+}

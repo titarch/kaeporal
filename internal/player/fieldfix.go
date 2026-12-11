@@ -48,6 +48,23 @@ func inPlay(out []byte) bool {
 	return ok && map_ != "" && !strings.Contains(rest, ",") && (rest == "child" || rest == "adult")
 }
 
+// visitFix: the built-in rule for the area in `dev state`: its IsVisitLocation flag, set on a normal arrival. A shuffled
+// door (dungeon shuffle) skips that arrival, and the area's map page then says "???".
+func visitFix(state []byte) (room.Fix, bool) {
+	if !inPlay(state) {
+		return room.Fix{}, false
+	}
+	s, _, _ := strings.Cut(strings.TrimSpace(string(state)), "\n")
+	area, _, _ := strings.Cut(s, " as ")
+	area = strings.TrimSuffix(strings.TrimSuffix(area, "_Child"), "_Adult")
+	name := "IsVisitLocation." + area
+	if !room.ValueName.MatchString(name) {
+		return room.Fix{}, false
+	}
+	return room.Fix{ID: -6, Note: "this area's map page", When: []room.Cond{{Name: name, Is: "false"}},
+		Do: []room.Step{set(name, "true")}}, true
+}
+
 func (r *runner) zootr(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
