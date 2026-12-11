@@ -10,6 +10,7 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 - Without `skip_cutscenes`, Hyrule Field still starts with no music and a fixed sun. zootr's `clock` does not start the clock. kaeporal's field fix repairs both. Tell zootr.
 - The room does not send an item from a player's own world. Use `just give`.
 - Darunia gives no check when Dodongo's Cavern opened before his dance.
+- `zootr ap open` has no music option. A normal seed can shuffle music (`zootr shuffle --audio area=random`), but an Archipelago seed cannot (v0.33.0 and `main` on 2026-12-11). Ask zootr for `--audio` on `ap open`. Then kaeporal can pass the choice of each player.
 
 ## OOTRR as a second randomizer
 
