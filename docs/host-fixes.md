@@ -105,7 +105,9 @@ program, use a path, read or write memory by address, or start a download.
 5. After a `once` fix, kaeporal records its id in `fixes-done.json`. It never applies that id again in this game.
 6. Kaeporal shows the note of each fix that it applies, and writes it in the log.
 
-The field fix uses the same rules. Its repairs are rules that kaeporal carries, with `once: false`. A host fix can add
+The field fix uses the same rules. Its repairs are rules that kaeporal carries, with `once: false`. Another built-in
+rule sets the `IsVisitLocation` flag of the area where Link is. The game sets it on a normal arrival, but a shuffled door
+(dungeon shuffle) does not, and then the map page of the area shows "???". A host fix can add
 more rules without a new release.
 
 Gifts become `give` fixes. `just give` publishes one.
