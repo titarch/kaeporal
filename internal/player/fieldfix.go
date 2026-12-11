@@ -19,20 +19,15 @@ const questNode = "state:Step_Goto_HyruleCastle"
 type fieldRepair struct {
 	name, node, stuck string
 	steps             [][]string
-	// undo runs when a step fails, so the next poll tries again
-	undo []string
 }
 
 var fieldRepairs = []fieldRepair{
 	{
 		// BGMGeneralParam: no field music from Saria's farewell (Dm_Kokiri_0155) until this flag
-		// zootr's `clock` sets ArriveEntrance at new game, so the clock's own repair never runs: start it here too
 		name: "music", node: "state:HavePlayedEvent.Dm_HrlField_0000", stuck: "false",
 		steps: [][]string{
 			{"set", "HavePlayedEvent.Dm_HrlField_0005", "true"},
 			{"set", "HavePlayedEvent.Dm_HrlField_0010", "true"},
-			{"set", "HyruleField_ArriveEntrance", "true"},
-			{"dev", "time", "7"},
 			{"set", "HavePlayedEvent.Dm_HrlField_0000", "true"},
 		},
 	},
@@ -42,13 +37,9 @@ var fieldRepairs = []fieldRepair{
 		steps: [][]string{{"set", "HyruleField_ChangeENV", "false"}},
 	},
 	{
-		// the flag alone left the clock stopped: it starts at a set-time call made after the flag
+		// with the sky off and the field's visit flag, the sun moves after a zone change: no set-time call needed
 		name: "clock", node: "state:HyruleField_ArriveEntrance", stuck: "false",
-		steps: [][]string{
-			{"set", "HyruleField_ArriveEntrance", "true"},
-			{"dev", "time", "7"},
-		},
-		undo: []string{"set", "HyruleField_ArriveEntrance", "false"},
+		steps: [][]string{{"set", "HyruleField_ArriveEntrance", "true"}},
 	},
 	{
 		// the forest's first arrival sets it, and a zootr start skips that: without it every map page says
@@ -145,16 +136,17 @@ func (r *runner) fixField(ctx context.Context) {
 			report(fmt.Sprintf("waiting for play (%v): %s", err, bytes.TrimSpace(out)))
 			continue
 		}
+		fixed := false
 		for _, f := range need {
 			if err := r.repair(ctx, f); err != nil {
 				report(fmt.Sprintf("%s: %v", f.name, err))
 				continue
 			}
 			r.note("field fix: %s repaired", f.name)
-			last = ""
-			if f.name != "sky" {
-				r.say("Hyrule Field: %s fixed", f.name)
-			}
+			last, fixed = "", true
+		}
+		if fixed {
+			r.say("Hyrule Field and the map fixed: go through a loading zone once, then the sun moves")
 		}
 	}
 }
@@ -162,9 +154,6 @@ func (r *runner) fixField(ctx context.Context) {
 func (r *runner) repair(ctx context.Context, f fieldRepair) error {
 	for _, step := range f.steps {
 		if out, err := r.zootr(ctx, step...); err != nil {
-			if f.undo != nil {
-				r.zootr(ctx, f.undo...)
-			}
 			return fmt.Errorf("%v: %v: %s", step, err, bytes.TrimSpace(out))
 		}
 	}

@@ -52,21 +52,9 @@ func TestRepairOrder(t *testing.T) {
 			if last != "set HavePlayedEvent.Dm_HrlField_0000 true" {
 				t.Errorf("music: the polled flag must go last: %s", last)
 			}
-			arrive, clock := -1, -1
-			for i, st := range f.steps {
-				switch strings.Join(st, " ") {
-				case "set HyruleField_ArriveEntrance true":
-					arrive = i
-				case "dev time 7":
-					clock = i
-				}
-			}
-			if arrive < 0 || clock < arrive {
-				t.Errorf("music: zootr's clock option sets ArriveEntrance, so this repair starts the clock after it: %v", f.steps)
-			}
 		case "clock":
-			if !strings.HasPrefix(strings.Join(f.steps[0], " "), "set HyruleField_ArriveEntrance true") || f.undo == nil {
-				t.Errorf("clock: the flag goes before the time call, with an undo: %v", f.steps)
+			if strings.Join(f.steps[0], " ") != "set HyruleField_ArriveEntrance true" {
+				t.Errorf("clock: %v", f.steps)
 			}
 		}
 	}

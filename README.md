@@ -41,11 +41,10 @@ flowchart LR
         K["kaeporal"]
         D[("own game dump .nup")]
         B["longshot-builder<br/>official"]
-        T["patched tree<br/>hotpatches"]
         Z["zootr-nx"]
         GM["Longshot game"]
         K --> B & Z
-        B -- "sources" --> T --> B
+        K -- "trust.json" --> B
         D --> B --> GM
         Z -- "seed mod + rebuild" --> GM
         Z <-- "bridge: HOS_CONTROL" --> GM
@@ -98,29 +97,20 @@ flowchart LR
 
 The host plays with the same kaeporal as the other player. Both players thus get the same versions and the same steps.
 
-## How a hotpatch goes out
+## How kaeporal builds and fixes the game
 
-```mermaid
-flowchart LR
-    BUG["Longshot issue<br/>blocks our game"] --> HP["add a hotpatch to kaeporal<br/>internal/player/hotpatch.go"]
-    HP --> REL["release kaeporal"]
-    REL --> VJ["versions.json names it"]
-    VJ --> PCS["both kaeporals update,<br/>patch their tree, rebuild"]
-    UPS["Longshot fixes it"] --> RET["the hotpatch sees the fix<br/>and does nothing"]
-```
+Kaeporal uses Longshot's official builder, checked by its SHA-256, and the sources that the builder carries. After it
+installs a seed, kaeporal accepts the seed's code in the profile's `trust.json`. Longshot 4 leaves a mod's ExeFS patches
+out of the build until the player accepts them, and zootr-nx needs its patch. Each seed has its own code hash, so
+kaeporal accepts the code again for each new seed. Then `longshot-builder build` builds the game, and
+`longshot-builder play` starts it with the control bridge on.
 
-Kaeporal uses Longshot's official builder, checked by its SHA-256. It unpacks the sources the builder carries
-(`longshot-builder sources`), mirrors them into its own tree with hard links, and applies its hotpatches to that tree.
-Each hotpatch is a small data edit. It first checks whether it is still needed, so it stops by itself when Longshot
-fixes the issue. Builds use `--root` with that tree, and kaeporal starts the game itself.
-
-Today's one hotpatch makes the frame-time hook sites optional: zootr-nx's patch hooks the same function
-(`docs/upstream/longshot-optional-frame-sites.md`).
-
-A save fix also runs while the game runs (`internal/player/fieldfix.go`). zootr-nx's "Met Zelda" skips the first
-arrival in Hyrule Field, so the clock and the field music do not start. Kaeporal reads the game through the bridge
-every 15 seconds. When the quest is "Complete" but the arrival left a value unset, kaeporal sets what the arrival sets.
-The clock also needs one set-time call. A game without the problem never shows this state. Upstream report draft: `docs/upstream/zootr-met-zelda-field.md`.
+A save fix also runs while the game runs (`internal/player/fieldfix.go`). A zootr-nx start skips the first arrival in
+Kokiri Forest and, with "Met Zelda", in Hyrule Field. As a result, the field has no music, a fixed sun and its
+first-visit sky, and every map page says "Unavailable right now". Kaeporal reads the game through the bridge every 15
+seconds. When the quest is "Complete" but an arrival left a value unset, kaeporal sets what the arrival sets. After a
+fix, the player goes through a loading zone once, and then the sun moves. Upstream report draft:
+`docs/upstream/zootr-met-zelda-field.md`.
 
 ## The host's tunnel
 
@@ -210,8 +200,8 @@ them. `just logs` lists the newest logs, and `just log <player>` shows the newes
 ## Open questions
 
 Tested: `wss://` through Pangolin works, and the room needs no `znx.apworld` (the game carries its data). The
-zootr-nx client connects and sends checks (Linux). zootr-nx v0.17.0 seeds still hook `f_80706be0`, so the hotpatch is
-needed.
+zootr-nx client connects and sends checks (Linux). On 2026-12-11, zootr-nx v0.33.0 and Longshot v4.1.0 built and
+played on Linux with no change to Longshot's sources.
 
 
 - Does SmartScreen block the unsigned `kaeporal.exe`, or only warn?
