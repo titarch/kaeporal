@@ -199,7 +199,7 @@ func play(args []string) int {
 		})
 	}
 	if errors.Is(err, player.ErrRestarted) {
-		return 0
+		return player.RestartCode
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kaeporal: "+err.Error())

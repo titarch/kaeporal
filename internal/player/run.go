@@ -13,6 +13,7 @@ import (
 	neturl "net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -28,8 +29,10 @@ import (
 	"github.com/titarch/kaeporal/internal/roomurl"
 )
 
-// ErrRestarted: kaeporal updated itself and started the new version.
+// ErrRestarted: kaeporal updated itself and ran the new version to its end; RestartCode is its exit code.
 var ErrRestarted = errors.New("restarted after an update")
+
+var RestartCode int
 
 // Options are what main gives Run.
 type Options struct {
@@ -51,6 +54,7 @@ type runner struct {
 	notes []string
 
 	game       string // the game program, as the builder names its folder
+	unlock     func()
 	invite     invite.Invite
 	hostFixes  bool // the player's yes to the host's fixes
 	sendStatus bool // the player's yes to logs, which covers the live status
@@ -93,7 +97,8 @@ func Run(ctx context.Context, o Options) (err error) {
 		if err != nil && !errors.Is(err, ErrRestarted) {
 			fmt.Fprintf(f, "%s kaeporal: error: %v\n", time.Now().Format(time.TimeOnly), err)
 		}
-		if cfg.SendLogs != nil && *cfg.SendLogs {
+		// (restarted: the new version sends the log, once it is done)
+		if cfg.SendLogs != nil && *cfg.SendLogs && !errors.Is(err, ErrRestarted) {
 			r.upload(cfg.Invite, f.Name())
 		}
 	}()
@@ -102,7 +107,9 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err != nil {
 		return errors.New("kaeporal is already running: use the other window")
 	}
-	defer unlock()
+	var once sync.Once
+	r.unlock = func() { once.Do(unlock) }
+	defer r.unlock()
 	cleanOld()
 	os.RemoveAll(filepath.Join(l.Root, "tree")) // (the patched tree of kaeporal 0.1.x)
 
@@ -669,8 +676,15 @@ func (r *runner) selfUpdate(ctx context.Context, t manifest.Tool) error {
 	cmd := exec.Command(self, r.Args...)
 	cmd.Env = append(os.Environ(), "KAEPORAL_UPDATED_TO="+t.Version)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Start(); err != nil {
-		return err
+	// wait: exiting now gives a terminal its prompt back while the new version still reads its keys
+	signal.Ignore(os.Interrupt) // (Ctrl+C reaches both: the new version handles it)
+	r.unlock()                  // (the new version takes the lock)
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			return err
+		}
+		RestartCode = exit.ExitCode()
 	}
 	return ErrRestarted
 }
