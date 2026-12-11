@@ -6,21 +6,24 @@ import (
 )
 
 func TestStuckRepairs(t *testing.T) {
-	js := func(step, arrival, env, entrance string) []byte {
+	js := func(step, arrival, env, entrance, forest, field string) []byte {
 		return []byte(`{"values":[{"id":"state:Step_Goto_HyruleCastle","value":"` + step +
 			`"},{"id":"state:HavePlayedEvent.Dm_HrlField_0000","value":"` + arrival +
 			`"},{"id":"state:HyruleField_ChangeENV","value":"` + env +
-			`"},{"id":"state:HyruleField_ArriveEntrance","value":"` + entrance + `"}]}`)
+			`"},{"id":"state:HyruleField_ArriveEntrance","value":"` + entrance +
+			`"},{"id":"state:IsVisitLocation.KokiriForest","value":"` + forest +
+			`"},{"id":"state:IsVisitLocation.HyruleField","value":"` + field + `"}]}`)
 	}
 	for _, c := range []struct {
 		in   []byte
 		want string
 	}{
-		{js("Complete", "false", "true", "false"), "music sky clock"},
-		{js("Complete", "true", "false", "false"), "clock"},
-		{js("Complete", "true", "true", "true"), "sky"},
-		{js("Complete", "true", "false", "true"), ""},
-		{js("Step01", "false", "true", "false"), ""},
+		{js("Complete", "false", "true", "false", "false", "false"), "music sky clock map field map"},
+		{js("Complete", "true", "false", "false", "true", "true"), "clock"},
+		{js("Complete", "true", "true", "true", "true", "true"), "sky"},
+		{js("Complete", "true", "false", "true", "false", "true"), "map"},
+		{js("Complete", "true", "false", "true", "true", "true"), ""},
+		{js("Step01", "false", "true", "false", "false", "false"), ""},
 	} {
 		v, err := fieldValues(c.in)
 		if err != nil {
@@ -48,6 +51,18 @@ func TestRepairOrder(t *testing.T) {
 		case "music":
 			if last != "set HavePlayedEvent.Dm_HrlField_0000 true" {
 				t.Errorf("music: the polled flag must go last: %s", last)
+			}
+			arrive, clock := -1, -1
+			for i, st := range f.steps {
+				switch strings.Join(st, " ") {
+				case "set HyruleField_ArriveEntrance true":
+					arrive = i
+				case "dev time 7":
+					clock = i
+				}
+			}
+			if arrive < 0 || clock < arrive {
+				t.Errorf("music: zootr's clock option sets ArriveEntrance, so this repair starts the clock after it: %v", f.steps)
 			}
 		case "clock":
 			if !strings.HasPrefix(strings.Join(f.steps[0], " "), "set HyruleField_ArriveEntrance true") || f.undo == nil {

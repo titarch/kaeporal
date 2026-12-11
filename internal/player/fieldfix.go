@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-// zootr's Met Zelda (v0.17.0) puts Goto_HyruleCastle at Complete, so the field's first-arrival event never runs:
-// no clock, no field music, the first-visit sky. A vanilla quest reaches Complete only after that event, so with
-// Complete each repair below is a no-op unless the event was skipped.
+// zootr's Met Zelda (v0.17.0 to v0.33.0 at least) puts Goto_HyruleCastle at Complete, so the field's first-arrival
+// event never runs, unless the field's cutscenes are skipped: no clock, no field music, the first-visit sky. A vanilla
+// quest reaches Complete only after that event, so with Complete each repair below is a no-op unless the event was
+// skipped.
 const questNode = "state:Step_Goto_HyruleCastle"
 
 type fieldRepair struct {
@@ -25,10 +26,13 @@ type fieldRepair struct {
 var fieldRepairs = []fieldRepair{
 	{
 		// BGMGeneralParam: no field music from Saria's farewell (Dm_Kokiri_0155) until this flag
+		// zootr's `clock` sets ArriveEntrance at new game, so the clock's own repair never runs: start it here too
 		name: "music", node: "state:HavePlayedEvent.Dm_HrlField_0000", stuck: "false",
 		steps: [][]string{
 			{"set", "HavePlayedEvent.Dm_HrlField_0005", "true"},
 			{"set", "HavePlayedEvent.Dm_HrlField_0010", "true"},
+			{"set", "HyruleField_ArriveEntrance", "true"},
+			{"dev", "time", "7"},
 			{"set", "HavePlayedEvent.Dm_HrlField_0000", "true"},
 		},
 	},
@@ -45,6 +49,17 @@ var fieldRepairs = []fieldRepair{
 			{"dev", "time", "7"},
 		},
 		undo: []string{"set", "HyruleField_ArriveEntrance", "false"},
+	},
+	{
+		// the forest's first arrival sets it, and a zootr start skips that: without it every map page says
+		// "Unavailable right now"
+		name: "map", node: "state:IsVisitLocation.KokiriForest", stuck: "false",
+		steps: [][]string{{"set", "IsVisitLocation.KokiriForest", "true"}},
+	},
+	{
+		// set by the field's arrival event above: without it the field's map page says "???"
+		name: "field map", node: "state:IsVisitLocation.HyruleField", stuck: "false",
+		steps: [][]string{{"set", "IsVisitLocation.HyruleField", "true"}},
 	},
 }
 
