@@ -1,44 +1,44 @@
-mtam/dgrh1/e8VyZ3AtJJZl9yYRwi6BZU72BXAPDg18yl+0UyqBzOnVnNgUOdEQccVXi8DMPPAtCfLC68mSNDA==
+EU8ahZrBV1OKTe2ZkGZIXpP5CUCa7AeoC9EBtSuXjSZ578Vp0UEHRNV2KVBkaIUF3sV9utQWwTqw7vgswXQ0Ag==
 {
   "version": 1,
-  "serial": 4,
+  "serial": 5,
   "kaeporal": {
-    "version": "v0.1.3",
+    "version": "v0.2.0",
     "assets": {
       "linux": {
-        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.3/kaeporal-linux-x64",
-        "sha256": "241086808751d35853b5372a59c3a9df7397c8162d8ba0bb1e15b0007d58c6c8"
+        "url": "https://github.com/titarch/kaeporal/releases/download/v0.2.0/kaeporal-linux-x64",
+        "sha256": "bf61b59b182709981baa5cc21c76e84471eb307328de5a3d9618c1c221009ebe"
       },
       "windows": {
-        "url": "https://github.com/titarch/kaeporal/releases/download/v0.1.3/kaeporal-windows-x64.exe",
-        "sha256": "43771cc110e26162110c937646f2b4420b85abb87a1dfa569bd6ced4b68d38f2"
+        "url": "https://github.com/titarch/kaeporal/releases/download/v0.2.0/kaeporal-windows-x64.exe",
+        "sha256": "0f378860d93b7e22e92fea2fb9ed40b32c2cbba1d7a94822cc85329e90248027"
       }
     }
   },
   "longshot": {
-    "version": "nightly-895-22d0d200",
+    "version": "v4.1.0",
     "assets": {
       "linux": {
-        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/nightly-895-22d0d200/longshot-builder-nightly-895-22d0d200-linux-x64",
-        "sha256": "30ea7472cfa63e0dc24411660be1f46cb1506404b77e84bec55280d4adc000bf"
+        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.1.0/longshot-builder-v4.1.0-linux-x64",
+        "sha256": "081fc1a2992cad8ccbb45534335713b385d7015c6672481832bf24ca1c1e523f"
       },
       "windows": {
-        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/nightly-895-22d0d200/longshot-builder-nightly-895-22d0d200-windows-x64.exe",
-        "sha256": "e63ded7c1543cc36e10b5018b9a5de57e3e0e4e2fc88e4035e697d8b683faffd"
+        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.1.0/longshot-builder-v4.1.0-windows-x64.exe",
+        "sha256": "f49aeff15e1ec2feb23d250b3c569fd6c87f2f1b522bdb8bb9b7320764c4cea1"
       }
     }
   },
   "zootr": {
-    "version": "v0.17.0",
+    "version": "v0.33.0",
     "assets": {
       "linux": {
-        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.17.0/zootr-linux-x86_64.tar.gz",
-        "sha256": "8803b91a68b18ef636661ceaee31148020105910025dba57c420a72dc4935875",
+        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.33.0/zootr-linux-x86_64.tar.gz",
+        "sha256": "427631fe7d2862a79ce60bd5365d6d3b51815dc196bfbf00279535e06f9f49ca",
         "exe": "zootr"
       },
       "windows": {
-        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.17.0/zootr-windows-x86_64.zip",
-        "sha256": "f8cd5ae76aef74e02253554c058bf6ddd83bbcdd66aa8ccdb057a95fbe587f52",
+        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.33.0/zootr-windows-x86_64.zip",
+        "sha256": "286b101f85ba112fb032065684859b4904f3dfed2e78ba2f5949586658ef792b",
         "exe": "zootr.exe"
       }
     }
