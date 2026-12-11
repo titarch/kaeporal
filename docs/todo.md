@@ -11,6 +11,7 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 - The room does not send an item from a player's own world. Use `just give`.
 - Darunia gives no check when Dodongo's Cavern opened before his dance.
 - A song on a freestanding spot shows as a green rupee: a song has no model, so the stand-in keeps the spot's template (`standins/mod.rs`, v0.33.0 and `main` on 2026-12-11). Tell zootr.
+- With dungeon shuffle, zootr's logic gives adult Link the Bottom of the Well door (`Bottom Of The Well Well Kakariko Side` in the adult Kakariko maps), but only a child fits through the hole at the well's bottom. A dungeon behind that door can need adult items that adult Link cannot bring. Use `teleport ForestTemple/ForestTemple` (or the dungeon's own spot). Tell zootr.
 - `zootr ap open` has no music option. A normal seed can shuffle music (`zootr shuffle --audio area=random`), but an Archipelago seed cannot (v0.33.0 and `main` on 2026-12-11). Ask zootr for `--audio` on `ap open`. Then kaeporal can pass the choice of each player.
 
 ## OOTRR as a second randomizer
