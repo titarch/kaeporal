@@ -17,7 +17,7 @@ import (
 const (
 	MaxLog    = 20 << 20
 	KeepLogs  = 20
-	MaxStatus = 64 << 10
+	MaxStatus = 256 << 10
 )
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)

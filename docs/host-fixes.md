@@ -45,9 +45,11 @@ with the files password cannot publish fixes.
 ```
 
 - `game` binds the file to one game. Kaeporal ignores a file for another game.
-- `serial` goes up by one at each publish. Kaeporal refuses a serial lower than the highest one it saw, so an old file
-  cannot come back.
-- `expires` stops an old file. The default is 14 days after the publish. A new publish sets a new date.
+- `serial` goes up by one at each publish, also across games. Kaeporal refuses a serial lower than the highest one it
+  saw in any game, so an old file cannot come back. If the host loses its store, `kaeporal fix` takes the serial and the
+  fixes from the published file.
+- `expires` stops an old file. The default is 14 days after the publish. A new publish sets a new date. Kaeporal
+  examines the date at each check, also for a file that it downloaded before.
 
 ## Fixes
 
@@ -59,7 +61,21 @@ A fix is data, never a command line.
 | `note` | The text the guest sees when the fix applies |
 | `once` | `true`: apply one time, then record it as done. `false`: apply each time the conditions are true |
 | `when` | Conditions on game values: each `name` must have the value `is`. No conditions: always true |
-| `do` | The steps, in order: `set` a game value, or `give` an item |
+| `do` | The steps, in order (see the next table) |
+
+| Step | What it does | In a rule |
+|---|---|---|
+| `set NAME VALUE` | Sets a game value | Yes |
+| `time HOUR` | Sets the clock to an hour, 0 to 23 | Yes |
+| `give ITEM [COUNT]` | Gives an item | No: once only |
+| `teleport MAP/SPOT` | Sends Link to a place (`zootr probe places` lists them) | No: once only |
+
+A spot is the place where Link arrives through a door. For example, `KokiriForest_Adult/FrontDekuTree` is where Link
+arrives from the Deku Tree, inside its fence, and the fence can be closed. Use the spot of a door that the guest can go
+through again. A teleport is the last step of its fix. The next fixes wait for the next check.
+
+A fix with a `give` or a `teleport` runs only while Link is free, and is recorded as done before it runs. If the game closes during the fix, the fix does
+not run again, and the guest sees a message. The host can publish it again.
 
 Kaeporal checks each value before it uses it:
 
@@ -67,10 +83,12 @@ Kaeporal checks each value before it uses it:
 |---|---|
 | A game value name | Letters, digits, `_` and `.`, at most 128 characters |
 | A value | Letters, digits, `_`, `.` and `-`, at most 64 characters |
-| An item | An item actor name, as for gifts (`Item_`, `Obj_`, `TBox_`, `Armor_`, `Weapon_`) |
-| A fix file | At most 200 fixes and 64 reads for each player |
+| An item | An item actor name (`Item_`, `Obj_`, `TBox_`, `Armor_`, `Weapon_`, `Rando_` for a progressive item) |
+| A place | `MAP/SPOT`: letters, digits and `_` on each side |
+| A fix file | At most 200 fixes, 64 reads and 500 log lines for each player |
 
-A fix cannot run a program, use a path, read or write memory by address, or start a download.
+Kaeporal puts `--` before the values on the zootr command line, so a value is never an option. A fix cannot run a
+program, use a path, read or write memory by address, or start a download.
 
 ## How the guest's kaeporal applies fixes
 
@@ -80,8 +98,10 @@ A fix cannot run a program, use a path, read or write memory by address, or star
    are correct.
 3. Kaeporal applies fixes only while Link is in play (`zootr dev state`). It reads the `when` values for all the fixes
    in one request.
-4. Before the first `once` fix of a session, kaeporal copies the save folder to `backups/<time>/`. It keeps the 10 newest
-   copies.
+4. Before the first host fix of a session, kaeporal copies `saves/save` to `backups/<time>/`, through a temporary
+   folder, so that a failed copy leaves no folder. It keeps the 10 newest copies. If a copy fails (for example, the game
+   holds a file on Windows), kaeporal tries again after 2 minutes. After 3 failures it applies the fixes without a copy,
+   and tells the guest.
 5. After a `once` fix, kaeporal records its id in `fixes-done.json`. It never applies that id again in this game.
 6. Kaeporal shows the note of each fix that it applies, and writes it in the log.
 
@@ -95,24 +115,30 @@ Gifts become `give` fixes. `just give` publishes one.
 Every 30 seconds while the game runs, kaeporal sends a status to `POST /status/<player>` on the files server:
 
 - the kaeporal version and the time
-- the map and the age (`zootr dev state`)
+- the map and the age (`zootr dev state`), and where Link stands (`zootr dev here`)
 - the values that `reads` names
 - the last 30 kaeporal lines (redacted, as for logs)
 - the fixes that it applied, and the errors
+- the newest lines of the session log, when the host asks for them (`log N`, at most 500)
 
-The files server keeps the newest status of each player in `host/room/logs/<player>/status.json`, at most 64 KB. The
+The files server keeps the newest status of each player in `host/room/logs/<player>/status.json`, at most 256 KB. The
 status uses the log answer of the first start: a guest who said no to logs sends no status.
+
+All the players share the files password, so a player can send a false status for another player. A status helps to
+find a problem. It is not proof.
 
 ## Host commands
 
 | Command | What it does |
 |---|---|
-| `just fix <player> set <name> <value> [when <name>=<value>]... [note "text"]` | Publishes a `once` fix |
-| `just rule <player> set <name> <value> when <name>=<value>... [note "text"]` | Publishes a fix that applies each time |
-| `just give <player> <item>` | Publishes a `give` fix |
+| `just fix <player> <step>... [when <name>=<value>]... [note <text>]` | Publishes a `once` fix |
+| `just rule <player> <step>... when <name>=<value>... [note <text>]` | Publishes a fix that applies each time |
+| `just give <player> <item> [<note>]` | Publishes a `give` fix |
+| `just fix-off <player> <id>` | Removes a fix. An applied `once` fix stays applied |
 | `just read <player> <name>...` | Adds values to the guest's status |
-| `just peek <player>` | Shows the guest's newest status |
-| `just fixes` | Lists the fixes of the current game |
+| `just log-lines <player> <n>` | Puts the newest n log lines in the guest's status (0: none) |
+| `just peek <player>` | Shows the guest's newest status and its age |
+| `just fixes <player>` | Lists the guest's fixes in the current game |
 
 ## Limits
 

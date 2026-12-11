@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -22,19 +23,17 @@ func TestSeedCode(t *testing.T) {
 func TestContentFrom(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "exefs"), 0o755)
-	os.WriteFile(filepath.Join(dir, "exefs", "x.pchtxt"), []byte("not counted"), 0o644)
-	got, err := contentFrom(dir)
+	os.WriteFile(filepath.Join(dir, "exefs", "x.pchtxt"), []byte("zootr's patch"), 0o644)
 	// (Longshot's from_content of a folder with no mod.toml, sites.toml or src/: the SHA-256 of nothing)
-	if want := "content:sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; err != nil || got != want {
+	if got, err := contentFrom(dir); err != nil || got != "content:sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
 		t.Errorf("%q %v", got, err)
 	}
-	os.WriteFile(filepath.Join(dir, "sites.toml"), []byte("a"), 0o644)
-	if again, _ := contentFrom(dir); again == got {
-		t.Error("sites.toml not counted")
-	}
-	os.WriteFile(filepath.Join(dir, "mod.toml"), []byte("id = \"x\""), 0o644)
-	if _, err := contentFrom(dir); err == nil {
-		t.Error("a manifest mod passed")
+	for _, n := range []string{"sites.toml", "mod.toml", "src"} {
+		d := t.TempDir()
+		os.WriteFile(filepath.Join(d, n), nil, 0o644)
+		if _, err := contentFrom(d); err == nil {
+			t.Errorf("a seed with %s trusted", n)
+		}
 	}
 }
 
@@ -70,20 +69,29 @@ func TestGameFromInfo(t *testing.T) {
 
 func TestCleanBuilds(t *testing.T) {
 	b := t.TempDir()
-	for _, d := range []string{"default", "feb1", "2018"} {
+	for _, d := range []string{"default", "feb1c2a059a26c61", "20188b16687cbb34", "mine"} {
 		os.MkdirAll(filepath.Join(b, d, "data"), 0o755)
 	}
 	os.WriteFile(filepath.Join(b, "note.txt"), nil, 0o644)
-	gone := cleanBuilds(b, filepath.Join(b, "2018"))
+	gone := cleanBuilds(b, filepath.Join(b, "20188b16687cbb34"))
 	if len(gone) != 2 {
 		t.Errorf("removed %v", gone)
 	}
-	for _, keep := range []string{"2018", "note.txt"} {
+	for _, keep := range []string{"20188b16687cbb34", "note.txt", "mine"} {
 		if _, err := os.Stat(filepath.Join(b, keep)); err != nil {
 			t.Errorf("%s removed", keep)
 		}
 	}
-	if cleanBuilds(filepath.Join(b, "none"), "") != nil {
+	// another letter case (Windows' Stat ignores it): still kept
+	if gone := cleanBuilds(b, filepath.Join(b, "20188B16687CBB34")); runtime.GOOS == "windows" && len(gone) != 0 {
+		t.Errorf("removed %v", gone)
+	}
+	// a keep spelt so its name is no folder here: nothing goes
+	os.MkdirAll(filepath.Join(b, "aaaaaaaaaaaaaaaa"), 0o755)
+	if gone := cleanBuilds(b, `\\?\C:\X\builds\20188B16687CBB34`); gone != nil {
+		t.Errorf("removed %v for a keep it cannot find", gone)
+	}
+	if cleanBuilds(filepath.Join(b, "none"), "x") != nil {
 		t.Error("a missing builds folder")
 	}
 }

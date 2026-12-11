@@ -134,24 +134,51 @@ play: up
     kaeporal
 
 # give ITEM (an item actor name, as zootr items lists it) once into PLAYER's running game, signed: for an own-world item the room cannot send
-give player item +note="":
-    go run ./cmd/kaeporal fix {{quote(player)}} give {{item}} {{ if note == "" { "" } else { "note " + note } }}
+[positional-arguments]
+give player item *note:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    p=$1 item=$2; shift 2
+    go run ./cmd/kaeporal fix "$p" give "$item" ${1:+note} "$@"
 
 # a one-time fix in PLAYER's running game, signed: set NAME VALUE [set ...] [when NAME=VALUE]... [note TEXT] (docs/host-fixes.md)
+[positional-arguments]
 fix player +args:
-    go run ./cmd/kaeporal fix {{quote(player)}} once {{args}}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    p=$1; shift
+    go run ./cmd/kaeporal fix "$p" once "$@"
 
 # a fix PLAYER's kaeporal applies each time its conditions hold: set NAME VALUE when NAME=VALUE... [note TEXT]
+[positional-arguments]
 rule player +args:
-    go run ./cmd/kaeporal fix {{quote(player)}} rule {{args}}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    p=$1; shift
+    go run ./cmd/kaeporal fix "$p" rule "$@"
 
 # add game values to PLAYER's live status (just peek)
+[positional-arguments]
 read player +names:
-    go run ./cmd/kaeporal fix {{quote(player)}} read {{names}}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    p=$1; shift
+    go run ./cmd/kaeporal fix "$p" read "$@"
 
 # PLAYER's fixes and reads in the current game
+[positional-arguments]
 fixes player:
-    go run ./cmd/kaeporal fix {{quote(player)}} list
+    go run ./cmd/kaeporal fix "$1" list
+
+# remove PLAYER's fix ID (a wrong one, or a rule no longer needed)
+[positional-arguments]
+fix-off player id:
+    go run ./cmd/kaeporal fix "$1" off "$2"
+
+# the newest N lines of PLAYER's log in their live status (0: none)
+[positional-arguments]
+log-lines player n:
+    go run ./cmd/kaeporal fix "$1" log "$2"
 
 # PLAYER's newest live status: map, age, the values `just read` asked for, the last kaeporal lines
 peek player:
@@ -159,6 +186,7 @@ peek player:
     set -euo pipefail
     f=host/room/logs/"$(echo '{{player}}' | tr -c 'A-Za-z0-9_.\n-' '_')"/status.json
     [ -f "$f" ] || { echo "no status from {{player}} yet"; exit 1; }
+    echo "status file from $(( ($(date +%s) - $(stat -c %Y "$f")) )) s ago (any holder of the files password can post one: not proof)"
     python3 -m json.tool "$f"
 
 # mark PLAYER's check LOCATION found in the room (an unreachable check); its item goes out as if found. An item for PLAYER themselves needs `just give` too

@@ -17,12 +17,15 @@ import (
 )
 
 const fixUsage = `kaeporal fix [-public DIR] [-store FILE] [-key FILE] PLAYER ACTION
-  once set NAME VALUE [set ...] [when NAME=VALUE]... [note TEXT...]  a fix applied one time
-  rule set NAME VALUE [set ...] when NAME=VALUE... [note TEXT...]    a fix applied each time its conditions hold
-  give ITEM [COUNT] [note TEXT...]                                   an item, one time
-  read NAME...                                                       values for PLAYER's status
-  list                                                               PLAYER's fixes and reads
-  publish                                                            sign again: a new serial and expiry`
+  once STEP... [when NAME=VALUE]... [note TEXT...]  a fix applied one time
+  rule STEP... when NAME=VALUE... [note TEXT...]    a fix applied each time its conditions hold (set and time only)
+  give ITEM [COUNT] [note TEXT...]                  an item, one time
+  off ID                                            remove a fix (an applied once fix stays applied)
+  read NAME...                                      values for PLAYER's status
+  log N                                             the newest N log lines in PLAYER's status (0 to 500)
+  list                                              PLAYER's fixes and reads
+  publish                                           sign again: a new serial and expiry
+STEP: set NAME VALUE | give ITEM [COUNT] | time HOUR | teleport MAP/SPOT`
 
 // fixCmd edits the host's store of fixes and publishes it signed as public/fixes.json (docs/host-fixes.md).
 func fixCmd(args []string) error {
@@ -48,6 +51,23 @@ func fixCmd(args []string) error {
 	case "read":
 		if err := x.AddReads(player, words[1:]); err != nil {
 			return err
+		}
+	case "off", "log":
+		if len(words) != 2 {
+			return errors.New(fixUsage)
+		}
+		n, err := strconv.Atoi(words[1])
+		if err != nil {
+			return fmt.Errorf("%s %s: a number", words[0], words[1])
+		}
+		if words[0] == "off" {
+			if err := x.Off(player, n); err != nil {
+				return err
+			}
+		} else {
+			pf := x.Players[player]
+			pf.Log = n
+			x.Players[player] = pf
 		}
 	case "publish":
 	default:
@@ -119,6 +139,12 @@ func parseFix(w []string) (room.Fix, error) {
 				}
 			}
 			f.Do = append(f.Do, s)
+		case "time", "teleport":
+			if len(w) < 2 {
+				return f, fmt.Errorf("%s needs a value", w[0])
+			}
+			f.Do = append(f.Do, room.Step{Op: w[0], Value: w[1]})
+			w = w[2:]
 		case "when":
 			if len(w) < 2 {
 				return f, errors.New("when NAME=VALUE")

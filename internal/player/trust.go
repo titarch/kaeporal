@@ -2,9 +2,6 @@ package player
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,13 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 )
 
 // trustSeed accepts the seed mod's code in the profile's trust.json, as the Mods tab's yes would: Longshot 4 leaves a
 // mod's ExeFS patches out of the build until the player accepts them, and zootr's client needs its patch.
 func (r *runner) trustSeed(ctx context.Context) error {
 	l := r.Layout
+	if _, err := os.Stat(l.SeedMod()); err != nil {
+		return nil // (no seed installed yet)
+	}
 	cmd := exec.CommandContext(ctx, l.Builder(), "--profile", l.Profile(), "--output", "json", "mod", "installed")
 	cmd.Env = append(r.env(), r.builderEnv()...)
 	cmd.Dir = l.Root
@@ -71,46 +70,19 @@ func seedCode(out []byte, folder string) (id, hash string, accepted bool, err er
 	return "", "", false, fmt.Errorf("Longshot does not list the seed mod %s", folder)
 }
 
-// contentFrom is a hand-added mod's "from" (Longshot's code_mods::from_content): the SHA-256 over mod.toml, sites.toml
-// and every file under src/, in byte order of their names, each as name, 0, size (8 bytes LE), bytes.
+// emptyFrom is Longshot's "from" (code_mods::from_content) of a mod with no mod.toml, sites.toml or src/: the
+// SHA-256 of nothing, a zootr seed's.
+const emptyFrom = "content:sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+// contentFrom: kaeporal accepts only a seed of ExeFS patches and RomFS files, the pinned zootr's output. A seed with
+// scripts, sites or a manifest (code zootr does not write) is refused, not trusted.
 func contentFrom(dir string) (string, error) {
-	if _, err := os.Stat(filepath.Join(dir, "mod.toml")); err == nil {
-		// (a manifest's `entry` outside src/ counts too, and kaeporal does not read manifests)
-		return "", errors.New("the seed mod has a mod.toml: kaeporal cannot work out its trust entry")
-	}
-	var names []string
-	if st, err := os.Stat(filepath.Join(dir, "sites.toml")); err == nil && st.Mode().IsRegular() {
-		names = append(names, "sites.toml")
-	}
-	err := filepath.WalkDir(filepath.Join(dir, "src"), func(p string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return fs.SkipDir
+	for _, n := range []string{"mod.toml", "sites.toml", "src"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+			return "", fmt.Errorf("the seed mod has %s: kaeporal trusts only zootr's ExeFS patches", n)
 		}
-		if err != nil {
-			return err
-		}
-		if d.Type().IsRegular() {
-			rel, _ := filepath.Rel(dir, p)
-			names = append(names, filepath.ToSlash(rel))
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
 	}
-	sort.Strings(names)
-	h := sha256.New()
-	for _, n := range names {
-		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(n)))
-		if err != nil {
-			return "", err
-		}
-		h.Write([]byte(n))
-		h.Write([]byte{0})
-		binary.Write(h, binary.LittleEndian, uint64(len(b)))
-		h.Write(b)
-	}
-	return "content:sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+	return emptyFrom, nil
 }
 
 // addTrust sets id's entry in trust.json to accept hash from `from`, keeping every other entry and key.

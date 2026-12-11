@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,8 @@ type Fixes struct {
 type PlayerFixes struct {
 	Fixes []Fix    `json:"fixes"`
 	Reads []string `json:"reads,omitempty"`
+	// Log: how many of the newest log lines the status carries (0 to MaxLogLines)
+	Log int `json:"log,omitempty"`
 }
 
 // Fix: when every condition holds, do the steps. Once: one time, then recorded as done.
@@ -39,7 +42,7 @@ type Cond struct {
 	Is   string `json:"is"`
 }
 
-// Step is `set` (Name, Value) or `give` (Item, Count).
+// Step is `set` (Name, Value), `give` (Item, Count), `time` (Value: an hour) or `teleport` (Value: MAP/SPOT).
 type Step struct {
 	Op    string `json:"op"`
 	Name  string `json:"name,omitempty"`
@@ -49,19 +52,23 @@ type Step struct {
 }
 
 const (
-	MaxFixes  = 200
-	MaxReads  = 64
-	maxSteps  = 16
-	maxNote   = 200
-	FixesLife = 14 * 24 * time.Hour
+	MaxFixes    = 200
+	MaxReads    = 64
+	MaxLogLines = 500
+	maxSteps    = 16
+	maxNote     = 200
+	FixesLife   = 14 * 24 * time.Hour
 )
 
 var (
 	// ValueName is a GameData name as zootr takes it, or a hash (#1234abcd)
 	ValueName = regexp.MustCompile(`^(#[0-9a-f]{8}|[A-Za-z0-9_.]{1,128})$`)
 	value     = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
-	// ItemName is an item actor name as `zootr give` takes it (zootr items lists them)
-	ItemName = regexp.MustCompile(`^(Item|Obj|TBox|Armor|Weapon)_[A-Za-z0-9_]{1,64}$`)
+	// ItemName is an item actor name as `zootr give` takes it (zootr items lists them; Rando_: a progressive item)
+	ItemName = regexp.MustCompile(`^(Item|Obj|TBox|Armor|Weapon|Rando)_[A-Za-z0-9_]{1,64}$`)
+	hour     = regexp.MustCompile(`^([0-9]|1[0-9]|2[0-3])$`)
+	// Place is a teleport's MAP/SPOT, as `zootr probe places` lists them
+	Place = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}/[A-Za-z0-9_]{1,64}$`)
 )
 
 // Check refuses a fix kaeporal must not run: anything but a named value set, an item given, or plain text.
@@ -80,7 +87,7 @@ func (f Fix) Check() error {
 			return fmt.Errorf("fix %d: bad condition %s=%s", f.ID, c.Name, c.Is)
 		}
 	}
-	for _, s := range f.Do {
+	for i, s := range f.Do {
 		switch s.Op {
 		case "set":
 			if !ValueName.MatchString(s.Name) || !value.MatchString(s.Value) || s.Item != "" || s.Count != 0 {
@@ -90,8 +97,22 @@ func (f Fix) Check() error {
 			if !ItemName.MatchString(s.Item) || s.Count < 0 || s.Count > 99 || s.Name != "" || s.Value != "" {
 				return fmt.Errorf("fix %d: bad give %s", f.ID, s.Item)
 			}
+		case "time":
+			if !hour.MatchString(s.Value) || s.Name != "" || s.Item != "" || s.Count != 0 {
+				return fmt.Errorf("fix %d: bad time %s (an hour, 0 to 23)", f.ID, s.Value)
+			}
+		case "teleport":
+			if !Place.MatchString(s.Value) || s.Name != "" || s.Item != "" || s.Count != 0 {
+				return fmt.Errorf("fix %d: bad teleport %s (MAP/SPOT)", f.ID, s.Value)
+			}
 		default:
 			return fmt.Errorf("fix %d: unknown step %q", f.ID, s.Op)
+		}
+		if !f.Once && (s.Op == "give" || s.Op == "teleport") {
+			return fmt.Errorf("fix %d: a %s goes in a once fix, not a rule, which repeats it", f.ID, s.Op)
+		}
+		if s.Op == "teleport" && i != len(f.Do)-1 {
+			return fmt.Errorf("fix %d: teleport goes last (the arrival plays a scene, and zootr refuses steps during it)", f.ID)
 		}
 	}
 	return nil
@@ -103,8 +124,8 @@ func (x Fixes) Check() error {
 		return fmt.Errorf("fixes.json version %d: update kaeporal", x.V)
 	}
 	for p, pf := range x.Players {
-		if len(pf.Fixes) > MaxFixes || len(pf.Reads) > MaxReads {
-			return fmt.Errorf("%s: over %d fixes or %d reads", p, MaxFixes, MaxReads)
+		if len(pf.Fixes) > MaxFixes || len(pf.Reads) > MaxReads || pf.Log < 0 || pf.Log > MaxLogLines {
+			return fmt.Errorf("%s: over %d fixes, %d reads or %d log lines", p, MaxFixes, MaxReads, MaxLogLines)
 		}
 		ids := map[int]bool{}
 		for _, f := range pf.Fixes {
@@ -140,16 +161,27 @@ func LoadFixes(store, public, player string) (Fixes, error) {
 		return Fixes{}, fmt.Errorf("the current game %s has no player %q", a.Game, player)
 	}
 	x := Fixes{V: 1, Game: a.Game, Players: map[string]PlayerFixes{}}
+	// the published copy: its serial, and its fixes when the store is gone (guests refuse a lower serial and skip ids
+	// they did)
+	var pub Fixes
+	if b, err := os.ReadFile(filepath.Join(public, "fixes.json")); err == nil {
+		if _, body, ok := strings.Cut(string(b), "\n"); ok && json.Unmarshal([]byte(body), &pub) == nil {
+			x.Serial = pub.Serial
+			if pub.Game == a.Game && pub.Players != nil {
+				x = pub
+			}
+		}
+	}
 	if b, err := os.ReadFile(store); err == nil {
 		var old Fixes
 		if err := json.Unmarshal(b, &old); err != nil {
 			return x, fmt.Errorf("%s: %w", store, err)
 		}
+		serial := max(x.Serial, old.Serial) // (a serial never goes down, even across games)
 		if old.Game == a.Game && old.Players != nil {
 			x = old
-		} else {
-			x.Serial = old.Serial // (a serial never goes down, even across games)
 		}
+		x.Serial = serial
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return x, err
 	}
@@ -197,6 +229,19 @@ func (x *Fixes) AddReads(player string, names []string) error {
 	}
 	x.Players[player] = pf
 	return nil
+}
+
+// Off removes player's fix id: a wrong one, or a rule no longer needed. A once fix already applied stays applied.
+func (x *Fixes) Off(player string, id int) error {
+	pf := x.Players[player]
+	for i, f := range pf.Fixes {
+		if f.ID == id {
+			pf.Fixes = append(pf.Fixes[:i:i], pf.Fixes[i+1:]...)
+			x.Players[player] = pf
+			return nil
+		}
+	}
+	return fmt.Errorf("%s has no fix %d", player, id)
 }
 
 // Stamp readies x for a publish: the next serial, a new expiry.

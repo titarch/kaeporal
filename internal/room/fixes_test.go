@@ -14,6 +14,8 @@ func TestFixCheck(t *testing.T) {
 		{ID: 1, Once: true, Do: []Step{set("HavePlayedEvent.Dm_InsideGanonCastle_0090", "true")}},
 		{ID: 2, When: []Cond{{"Step_Defeat_Ganon", "Step03"}}, Do: []Step{set("#008d7f0c", "Armor_Adult_Goron")}},
 		{ID: 3, Once: true, Do: []Step{{Op: "give", Item: "Item_Wallet_Medium"}, {Op: "give", Item: "Armor_Adult_Goron", Count: 1}}},
+		{ID: 4, Once: true, Do: []Step{{Op: "give", Item: "Rando_Progressive_Hookshot"}, {Op: "teleport", Value: "GanonCastle/Entrance"}}},
+		{ID: 5, When: []Cond{{"A", "true"}}, Do: []Step{{Op: "time", Value: "23"}}},
 	}
 	for _, f := range good {
 		if err := f.Check(); err != nil {
@@ -30,6 +32,12 @@ func TestFixCheck(t *testing.T) {
 		{ID: 1, Do: []Step{{Op: "give", Item: "Bow"}}},
 		{ID: 1, Do: []Step{{Op: "set", Name: "A", Value: "1", Item: "Item_Bow"}}},
 		{ID: 1, When: []Cond{{"A", "x y"}}, Do: []Step{set("A", "1")}},
+		{ID: 1, When: []Cond{{"A", "true"}}, Do: []Step{{Op: "give", Item: "Item_Bow"}}},
+		{ID: 1, When: []Cond{{"A", "true"}}, Do: []Step{{Op: "teleport", Value: "A/B"}}},
+		{ID: 1, Once: true, Do: []Step{{Op: "time", Value: "24"}}},
+		{ID: 1, Once: true, Do: []Step{{Op: "teleport", Value: "../x"}}},
+		{ID: 1, Once: true, Do: []Step{{Op: "teleport", Value: "A/B/C"}}},
+		{ID: 1, Once: true, Do: []Step{{Op: "teleport", Value: "A/B"}, {Op: "give", Item: "Item_Bow"}}},
 	}
 	for _, f := range bad {
 		if f.Check() == nil {
@@ -68,10 +76,24 @@ func TestFixesStore(t *testing.T) {
 	if x.Serial != 1 || !x.Expires.Equal(now.Add(FixesLife)) || x.Check() != nil {
 		t.Errorf("%d %v %v", x.Serial, x.Expires, x.Check())
 	}
+	if err := x.Off("a", 1); err != nil || len(x.Players["a"].Fixes) != 0 || x.Off("a", 1) == nil {
+		t.Errorf("off: %v %+v", err, x.Players["a"])
+	}
 	WriteFixes(store, x)
+	// the store lost: the published copy brings the fixes and the serial back
+	pubDoc := x
+	pubDoc.Serial = 9
+	b, _ := json.Marshal(pubDoc)
+	os.WriteFile(filepath.Join(pub, "fixes.json"), append([]byte("sig\n"), b...), 0o644)
+	os.Remove(store)
+	z, _ := LoadFixes(store, pub, "a")
+	if z.Serial != 9 || len(z.Players["b"].Fixes) != 1 {
+		t.Errorf("from the published copy: %+v", z)
+	}
 	active("AP_2")
+	WriteFixes(store, x)
 	y, _ := LoadFixes(store, pub, "a")
-	if y.Game != "AP_2" || len(y.Players) != 0 || y.Serial != 1 {
+	if y.Game != "AP_2" || len(y.Players) != 0 || y.Serial != 9 {
 		t.Errorf("a new game starts empty, its serial kept: %+v", y)
 	}
 }

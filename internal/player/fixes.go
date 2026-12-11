@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	neturl "net/url"
 	"os"
@@ -33,31 +34,38 @@ func (l Layout) Backups() string   { return filepath.Join(l.Root, "backups") }
 
 const keepBackups = 10
 
+// hostFile is what a checked fixes.json holds for this player.
+type hostFile struct {
+	room.PlayerFixes
+	serial  int
+	expires time.Time
+}
+
 // parseFixes checks a served fixes.json (signature line, then body) for game and player: the host's fixes and reads.
 // A file for another game, out of date, or older than seen gives none and an error.
-func parseFixes(data []byte, key, game, player string, seen int, now time.Time) (room.PlayerFixes, int, error) {
+func parseFixes(data []byte, key, game, player string, seen int, now time.Time) (hostFile, error) {
 	signature, body, ok := strings.Cut(string(data), "\n")
 	if !ok || key == "" {
-		return room.PlayerFixes{}, 0, errors.New("fixes.json: no signature line, or no key to check it")
+		return hostFile{}, errors.New("fixes.json: no signature line, or no key to check it")
 	}
 	if err := sig.Verify(key, []byte(body), signature); err != nil {
-		return room.PlayerFixes{}, 0, fmt.Errorf("fixes.json: %w", err)
+		return hostFile{}, fmt.Errorf("fixes.json: %w", err)
 	}
 	var x room.Fixes
 	if err := json.Unmarshal([]byte(body), &x); err != nil {
-		return room.PlayerFixes{}, 0, fmt.Errorf("fixes.json: %w", err)
+		return hostFile{}, fmt.Errorf("fixes.json: %w", err)
 	}
 	switch err := x.Check(); {
 	case err != nil:
-		return room.PlayerFixes{}, 0, fmt.Errorf("fixes.json: %w", err)
+		return hostFile{}, fmt.Errorf("fixes.json: %w", err)
 	case x.Game != game:
-		return room.PlayerFixes{}, 0, fmt.Errorf("fixes.json is for game %s, not %s", x.Game, game)
+		return hostFile{}, fmt.Errorf("fixes.json is for game %s, not %s", x.Game, game)
 	case !now.Before(x.Expires):
-		return room.PlayerFixes{}, 0, fmt.Errorf("fixes.json expired at %s", x.Expires.Format(time.RFC3339))
+		return hostFile{}, fmt.Errorf("fixes.json expired at %s", x.Expires.Format(time.RFC3339))
 	case x.Serial < seen:
-		return room.PlayerFixes{}, 0, fmt.Errorf("fixes.json serial %d is older than %d", x.Serial, seen)
+		return hostFile{}, fmt.Errorf("fixes.json serial %d is older than %d", x.Serial, seen)
 	}
-	return x.Players[player], x.Serial, nil
+	return hostFile{x.Players[player], x.Serial, x.Expires}, nil
 }
 
 // due: the fixes whose conditions hold in values, once fixes already done left out. A condition on a value
@@ -146,10 +154,10 @@ func (r *runner) fixes(ctx context.Context, game string) {
 	l := r.Layout
 	var d done
 	if readJSON(l.FixesDone(), &d) != nil || d.Game != game {
-		d = done{Game: game}
+		d = done{Game: game, Serial: d.Serial} // (the serial never goes down, even across games: no replay of an old game's file)
 	}
-	var host room.PlayerFixes
-	backedUp := false
+	var host hostFile
+	var copies saveCopies
 	last := ""
 	report := func(s string) {
 		if s != last {
@@ -165,18 +173,22 @@ func (r *runner) fixes(ctx context.Context, game string) {
 		case <-time.After(15 * time.Second):
 		}
 		st.Errors = nil
+		now := time.Now()
 		if r.hostFixes {
-			if pf, serial, err := r.fetchFixes(ctx, game, d.Serial); err != nil {
+			if h, err := r.fetchFixes(ctx, game, d.Serial); err != nil {
 				st.Errors = append(st.Errors, err.Error())
-			} else {
-				host = pf
-				if serial != d.Serial {
-					d.Serial = serial
+			} else if h.serial > 0 {
+				host = h
+				if h.serial != d.Serial {
+					d.Serial = h.serial
 					if err := writeJSON(l.FixesDone(), d); err != nil {
 						r.note("fixes: %v", err)
 					}
 				}
 			}
+		}
+		if !now.Before(host.expires) {
+			host = hostFile{} // (also a file kept from an earlier tick: it stops at its date)
 		}
 		all := append(append([]room.Fix(nil), builtinFixes...), host.Fixes...)
 		values, errs, err := r.readValues(ctx, names(all, host.Reads))
@@ -193,30 +205,47 @@ func (r *runner) fixes(ctx context.Context, game string) {
 			} else {
 				shown := map[string]bool{}
 				for _, f := range need {
-					if f.Once && f.ID > 0 && !backedUp {
-						if err := backup(l.Saves(), l.Backups(), time.Now()); err != nil {
-							report(fmt.Sprintf("save copy: %v", err))
+					if f.ID > 0 && !copies.ready(r, filepath.Join(l.Saves(), "save"), l.Backups(), now) {
+						break
+					}
+					record := func() {
+						d.IDs = append(d.IDs, f.ID)
+						if err := writeJSON(l.FixesDone(), d); err != nil {
+							r.note("fix %d: not saved as done: %v", f.ID, err)
+						}
+					}
+					// a give or teleport cut short must not run twice: done first, at most once. So only with Link free
+					// right now: an earlier fix's teleport plays a scene, and zootr then refuses the give.
+					early := f.Once && f.ID > 0 && atMostOnce(f)
+					if early {
+						if now, _ := r.zootr(ctx, "dev", "state"); !inPlay(now) {
 							break
 						}
-						backedUp = true
+						record()
 					}
 					if err := r.apply(ctx, f); err != nil {
 						report(fmt.Sprintf("fix %d: %v", f.ID, err))
 						st.Errors = append(st.Errors, fmt.Sprintf("fix %d: %v", f.ID, err))
+						if early {
+							r.say("the host's fix %d failed and will not run again: tell the host", f.ID)
+						}
 						continue
 					}
 					last = ""
 					r.note("fixes: fix %d applied (%s)", f.ID, f.Note)
-					st.Applied = append(st.Applied, fmt.Sprintf("%s fix %d %s", time.Now().Format(time.TimeOnly), f.ID, f.Note))
-					if f.Once && f.ID > 0 {
-						d.IDs = append(d.IDs, f.ID)
-						if err := writeJSON(l.FixesDone(), d); err != nil {
-							r.note("fix %d: applied, but not saved as done: %v", f.ID, err)
-						}
+					st.Applied = append(st.Applied, fmt.Sprintf("%s fix %d %s", now.Format(time.TimeOnly), f.ID, f.Note))
+					if len(st.Applied) > statusLines {
+						st.Applied = st.Applied[len(st.Applied)-statusLines:]
+					}
+					if f.Once && f.ID > 0 && !early {
+						record()
 					}
 					if f.Note != "" && !shown[f.Note] {
 						shown[f.Note] = true
 						r.say("fixed: %s", f.Note)
+					}
+					if slices.ContainsFunc(f.Do, func(s room.Step) bool { return s.Op == "teleport" }) {
+						break // (the next fixes wait for the arrival: next round)
 					}
 				}
 			}
@@ -226,35 +255,48 @@ func (r *runner) fixes(ctx context.Context, game string) {
 			for _, n := range host.Reads {
 				st.Values[n] = values[n]
 			}
+			here, _ := r.zootr(ctx, "dev", "here")
+			st.Here = strings.TrimSpace(string(here))
+			st.Log = tail(r.log.Name(), host.Log)
 			r.postStatus(ctx, st)
 		}
 	}
 }
 
-func (r *runner) fetchFixes(ctx context.Context, game string, seen int) (room.PlayerFixes, int, error) {
+// fetchFixes: a 404 (nothing published yet) gives an empty file, serial 0.
+func (r *runner) fetchFixes(ctx context.Context, game string, seen int) (hostFile, error) {
 	i := r.invite
 	b, err := fetch.Get(ctx, strings.TrimRight(i.Files, "/")+"/fixes.json", basicAuth(i), 4<<20)
 	if err != nil {
 		var nf *fetch.StatusError
 		if errors.As(err, &nf) && nf.Code == 404 {
-			return room.PlayerFixes{}, seen, nil // (no fix published yet)
+			return hostFile{}, nil
 		}
-		return room.PlayerFixes{}, seen, fmt.Errorf("fixes.json: %w", err)
+		return hostFile{}, fmt.Errorf("fixes.json: %w", err)
 	}
 	return parseFixes(b, r.PublicKey, game, i.Player, seen, time.Now())
 }
 
+func atMostOnce(f room.Fix) bool {
+	return slices.ContainsFunc(f.Do, func(s room.Step) bool { return s.Op == "give" || s.Op == "teleport" })
+}
+
+// apply runs f's steps through zootr. `--` before the values: a value is never a flag.
 func (r *runner) apply(ctx context.Context, f room.Fix) error {
 	for _, s := range f.Do {
 		var args []string
 		switch s.Op {
 		case "set":
-			args = []string{"set", s.Name, s.Value}
+			args = []string{"set", "--", s.Name, s.Value}
 		case "give":
-			args = []string{"give", s.Item}
+			args = []string{"give", "--", s.Item}
 			if s.Count > 0 {
 				args = append(args, strconv.Itoa(s.Count))
 			}
+		case "time":
+			args = []string{"dev", "time", "--", s.Value}
+		case "teleport":
+			args = []string{"dev", "teleport", "--", s.Value}
 		default:
 			return fmt.Errorf("unknown step %q", s.Op)
 		}
@@ -265,15 +307,55 @@ func (r *runner) apply(ctx context.Context, f room.Fix) error {
 	return nil
 }
 
-// backup copies the save folder to backups/<time>/ and keeps the newest keepBackups copies.
-func backup(saves, backups string, now time.Time) error {
-	dst := filepath.Join(backups, now.UTC().Format("20060102-150405"))
-	err := filepath.WalkDir(saves, func(p string, d fs.DirEntry, err error) error {
+// saveCopies: one save copy before the session's first host fix. A failed copy (Windows: the game holds a file) waits
+// copyWait; after copyTries failures the fixes go on without one, said once.
+type saveCopies struct {
+	done, gaveUp bool
+	fails        int
+	next         time.Time
+}
+
+const (
+	copyWait  = 2 * time.Minute
+	copyTries = 3
+)
+
+// ready says whether host fixes may run now, making the copy first when one is due.
+func (c *saveCopies) ready(r *runner, save, backups string, now time.Time) bool {
+	if c.done || c.gaveUp {
+		return true
+	}
+	if now.Before(c.next) {
+		return false
+	}
+	err := backup(save, backups, now)
+	if err == nil {
+		c.done = true
+		return true
+	}
+	c.fails++
+	r.note("fixes: save copy %d failed: %v", c.fails, err)
+	if c.fails >= copyTries {
+		c.gaveUp = true
+		r.say("could not copy your save before the host's fixes (%v): they apply without a copy", err)
+		return true
+	}
+	c.next = now.Add(copyWait)
+	return false
+}
+
+// backup copies save to backups/<time>/ through <time>.tmp, so a failed copy leaves no folder that counts. After a
+// success it keeps the newest keepBackups copies.
+func backup(save, backups string, now time.Time) error {
+	name := now.UTC().Format("20060102-150405")
+	dst, tmp := filepath.Join(backups, name), filepath.Join(backups, name+".tmp")
+	os.RemoveAll(tmp)
+	err := filepath.WalkDir(save, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(saves, p)
-		out := filepath.Join(dst, rel)
+		rel, _ := filepath.Rel(save, p)
+		out := filepath.Join(tmp, rel)
 		if d.IsDir() {
 			return os.MkdirAll(out, 0o755)
 		}
@@ -282,13 +364,23 @@ func backup(saves, backups string, now time.Time) error {
 		}
 		return copyFile(p, out)
 	})
+	if err == nil {
+		err = os.Rename(tmp, dst)
+	}
 	if err != nil {
+		os.RemoveAll(tmp)
 		return err
 	}
+	var kept []string
 	old, _ := os.ReadDir(backups)
-	for len(old) > keepBackups {
-		os.RemoveAll(filepath.Join(backups, old[0].Name()))
-		old = old[1:]
+	for _, e := range old {
+		if e.IsDir() && !strings.HasSuffix(e.Name(), ".tmp") {
+			kept = append(kept, e.Name())
+		}
+	}
+	for len(kept) > keepBackups {
+		os.RemoveAll(filepath.Join(backups, kept[0]))
+		kept = kept[1:]
 	}
 	return nil
 }
@@ -298,10 +390,31 @@ type status struct {
 	Version string            `json:"version"`
 	Time    time.Time         `json:"time"`
 	State   string            `json:"state"`
+	Here    string            `json:"here,omitempty"`
 	Values  map[string]string `json:"values,omitempty"`
 	Lines   []string          `json:"lines"`
 	Applied []string          `json:"applied,omitempty"`
 	Errors  []string          `json:"errors,omitempty"`
+	Log     []string          `json:"log,omitempty"`
+}
+
+// tail: the last n lines of the file at path (n at most room.MaxLogLines), read from its last 256 KB.
+func tail(path string, n int) []string {
+	if n <= 0 {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	const window = 256 << 10
+	if st, err := f.Stat(); err == nil && st.Size() > window {
+		f.Seek(st.Size()-window, io.SeekStart)
+	}
+	b, _ := io.ReadAll(f)
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	return lines[max(0, len(lines)-min(n, room.MaxLogLines)):]
 }
 
 const statusLines = 30

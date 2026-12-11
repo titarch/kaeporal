@@ -178,9 +178,13 @@ func Run(ctx context.Context, o Options) (err error) {
 		if err := r.slot(ctx, cfg, act); err != nil {
 			return err
 		}
-		if err := r.trustSeed(ctx); err != nil {
-			return fmt.Errorf("accepting the seed's code: %w", err)
-		}
+	}
+	// every start: an upgrade from Longshot 3 keeps the game but has no trust.json yet
+	if err := r.trustSeed(ctx); err != nil {
+		return fmt.Errorf("accepting the seed's code: %w", err)
+	}
+	if _, ok := r.buildInfo(ctx); !ok && !p.Build {
+		p.Update = true
 	}
 	switch {
 	case p.Build:
@@ -190,7 +194,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		}
 		st.Built = longshot
 	case p.Update:
-		r.say("rebuilding the game for the new seed")
+		r.say("rebuilding the game: a new seed or a new Longshot")
 		if err := r.builder(ctx, "build", "--profile", l.Profile()); err != nil {
 			return err
 		}
@@ -452,25 +456,32 @@ func gameFromInfo(out []byte) (string, bool) {
 	return filepath.Join(info.Build.Folder, exe("longshot-game")), info.Build.Present && info.Build.UpToDate
 }
 
-// cleanBuilds removes every game folder in builds but keep: Longshot 4 builds a profile's code mods into a folder of
-// their own, about 1.5 GB per seed.
+// cleanBuilds removes the other game folders in builds: Longshot 4 builds a profile's code mods into a folder named
+// after them (16 hex), about 1.5 GB per seed, and kaeporal 0.1.x built into default. Only when keep's own name is a
+// folder of builds: a path spelt another way (\\?\, letter case) must not remove the game.
 func cleanBuilds(builds, keep string) []string {
+	name := filepath.Base(keep)
+	if st, err := os.Stat(filepath.Join(builds, name)); err != nil || !st.IsDir() {
+		return nil
+	}
 	entries, err := os.ReadDir(builds)
 	if err != nil {
 		return nil
 	}
 	var gone []string
 	for _, e := range entries {
-		p := filepath.Join(builds, e.Name())
-		if !e.IsDir() || filepath.Clean(p) == filepath.Clean(keep) {
+		n := e.Name()
+		if !e.IsDir() || strings.EqualFold(n, name) || (n != "default" && !buildHash.MatchString(n)) {
 			continue
 		}
-		if os.RemoveAll(p) == nil {
-			gone = append(gone, e.Name())
+		if os.RemoveAll(filepath.Join(builds, n)) == nil {
+			gone = append(gone, n)
 		}
 	}
 	return gone
 }
+
+var buildHash = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // LONGSHOT_ROOT makes the builder compile the game's Rust itself (fails on a release's tree): dev checkout only
 func (r *runner) builderEnv() []string {

@@ -2,9 +2,11 @@ package player
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,11 +27,11 @@ func TestParseFixes(t *testing.T) {
 	}
 	good := room.Fixes{V: 1, Game: "AP_1", Serial: 5, Expires: now.Add(time.Hour),
 		Players: map[string]room.PlayerFixes{"a": {Fixes: []room.Fix{fix}, Reads: []string{"B"}}}}
-	pf, serial, err := parseFixes(signed(good), pub, "AP_1", "a", 5, now)
-	if err != nil || serial != 5 || len(pf.Fixes) != 1 || pf.Reads[0] != "B" {
-		t.Fatalf("%+v %d %v", pf, serial, err)
+	h, err := parseFixes(signed(good), pub, "AP_1", "a", 5, now)
+	if err != nil || h.serial != 5 || !h.expires.Equal(good.Expires) || len(h.Fixes) != 1 || h.Reads[0] != "B" {
+		t.Fatalf("%+v %v", h, err)
 	}
-	if pf, _, err := parseFixes(signed(good), pub, "AP_1", "b", 0, now); err != nil || len(pf.Fixes) != 0 {
+	if pf, err := parseFixes(signed(good), pub, "AP_1", "b", 0, now); err != nil || len(pf.Fixes) != 0 {
 		t.Errorf("another player's fixes: %+v %v", pf, err)
 	}
 	bad := map[string][]byte{
@@ -58,7 +60,7 @@ func TestParseFixes(t *testing.T) {
 		if !ok {
 			a.game, a.now = "AP_1", now
 		}
-		if _, _, err := parseFixes(data, pub, a.game, "a", a.seen, a.now); err == nil {
+		if _, err := parseFixes(data, pub, a.game, "a", a.seen, a.now); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -90,25 +92,78 @@ func TestLiveValues(t *testing.T) {
 }
 
 func TestBackup(t *testing.T) {
-	saves, backups := t.TempDir(), t.TempDir()
-	os.MkdirAll(filepath.Join(saves, "save", "slot_00"), 0o755)
-	os.WriteFile(filepath.Join(saves, "save", "slot_00", "progress.sav"), []byte("s"), 0o644)
-	os.WriteFile(filepath.Join(saves, "save", "x.lock"), nil, 0o644)
+	save, backups := filepath.Join(t.TempDir(), "save"), t.TempDir()
+	os.MkdirAll(filepath.Join(save, "acct", "slot_00"), 0o755)
+	os.WriteFile(filepath.Join(save, "acct", "slot_00", "progress.sav"), []byte("s"), 0o644)
+	os.WriteFile(filepath.Join(save, "acct", "x.lock"), nil, 0o644)
+	os.MkdirAll(filepath.Join(backups, "20261211-115900.tmp"), 0o755) // (a copy cut short)
 	t0 := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 	for i := range keepBackups + 2 {
-		if err := backup(saves, backups, t0.Add(time.Duration(i)*time.Minute)); err != nil {
+		if err := backup(save, backups, t0.Add(time.Duration(i)*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, _ := os.ReadDir(backups)
-	if len(got) != keepBackups || got[0].Name() != "20261211-120200" {
-		t.Errorf("%d copies, oldest %s", len(got), got[0].Name())
+	var got []string
+	entries, _ := os.ReadDir(backups)
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".tmp") {
+			got = append(got, e.Name())
+		}
 	}
-	last := filepath.Join(backups, got[len(got)-1].Name(), "save")
-	if b, _ := os.ReadFile(filepath.Join(last, "slot_00", "progress.sav")); string(b) != "s" {
+	if len(got) != keepBackups || got[0] != "20261211-120200" {
+		t.Errorf("%d copies, oldest %s", len(got), got[0])
+	}
+	last := filepath.Join(backups, got[len(got)-1])
+	if b, _ := os.ReadFile(filepath.Join(last, "acct", "slot_00", "progress.sav")); string(b) != "s" {
 		t.Error("save not copied")
 	}
-	if _, err := os.Stat(filepath.Join(last, "x.lock")); err == nil {
+	if _, err := os.Stat(filepath.Join(last, "acct", "x.lock")); err == nil {
 		t.Error("lock copied")
+	}
+	if err := backup(filepath.Join(save, "none"), backups, t0.Add(time.Hour)); err == nil {
+		t.Error("a missing save copied")
+	}
+	if _, err := os.Stat(filepath.Join(backups, "20261211-130000.tmp")); err == nil {
+		t.Error("a failed copy left its folder")
+	}
+}
+
+func TestSaveCopiesGiveUp(t *testing.T) {
+	r := &runner{Options: Options{Out: io.Discard}, log: mustTemp(t)}
+	var c saveCopies
+	t0 := time.Now()
+	missing := filepath.Join(t.TempDir(), "none")
+	if c.ready(r, missing, t.TempDir(), t0) || c.ready(r, missing, t.TempDir(), t0.Add(time.Minute)) {
+		t.Error("fixes ran without a copy, or retried before copyWait")
+	}
+	c.ready(r, missing, t.TempDir(), t0.Add(copyWait))
+	if !c.ready(r, missing, t.TempDir(), t0.Add(2*copyWait)) || !c.gaveUp {
+		t.Errorf("did not give up after %d failures: %+v", copyTries, c)
+	}
+}
+
+func mustTemp(t *testing.T) *os.File {
+	f, err := os.CreateTemp(t.TempDir(), "log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return f
+}
+
+func TestTail(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "log")
+	os.WriteFile(p, []byte("a\nb\nc\n"), 0o644)
+	if got := tail(p, 2); !slices.Equal(got, []string{"b", "c"}) {
+		t.Errorf("%q", got)
+	}
+	if tail(p, 0) != nil || tail(filepath.Join(p, "x"), 3) != nil {
+		t.Error("no lines asked, or no file")
+	}
+}
+
+func TestAtMostOnce(t *testing.T) {
+	if atMostOnce(room.Fix{Do: []room.Step{{Op: "set"}}}) || !atMostOnce(room.Fix{Do: []room.Step{{Op: "set"}, {Op: "give"}}}) {
+		t.Error("give and teleport only")
 	}
 }

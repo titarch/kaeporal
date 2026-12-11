@@ -80,9 +80,10 @@ about 15 seconds after you publish it, when Link is free, and shows its note.
 | Set a game value one time | `just fix <player> set <name> <value> [when <name>=<value>] note <text>` |
 | Set a value each time a condition is true | `just rule <player> set <name> <value> when <name>=<value> note <text>` |
 | Give an item one time | `just give <player> <item actor>` |
-| See the guest's game: map, age, kaeporal's last lines | `just peek <player>` |
-| Add game values to that view | `just read <player> <name>...` |
-| List the fixes of the current game | `just fixes <player>` |
+| Set the clock, or move a stuck Link | `just fix <player> time 7`, `just fix <player> teleport <MAP/SPOT>` |
+| See the guest's game: map, age, place, kaeporal's last lines | `just peek <player>` |
+| Add game values or log lines to that view | `just read <player> <name>...`, `just log-lines <player> 200` |
+| List or remove fixes | `just fixes <player>`, `just fix-off <player> <id>` |
 
 Before the first fix of a session, the guest's kaeporal copies the save folder to `backups/`.
 
