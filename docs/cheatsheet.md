@@ -66,6 +66,10 @@ Some checks cannot be reached in the game, or the client does not send them. The
    it in the player's game: `just give <player> <item actor>`. Get the actor name from `zootr items`. The player's
    kaeporal gives it once, about 15 seconds later, when Link is free. The player does not restart.
 
+zootr-nx marks some checks impossible: no item that a player needs goes there, but the room lists them as missing. For
+example, `KF Ledge Near Bridge Chest` is a copy of the Lost Woods chest, on a ledge with no floor. To clear one, run
+`just recover <player> <check name>`.
+
 ## Host: fix a guest's game while they play
 
 The fixes are signed with the key of `versions.json` ([how it works](host-fixes.md)). The guest's kaeporal applies a fix
