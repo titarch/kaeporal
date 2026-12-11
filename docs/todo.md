@@ -12,6 +12,9 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 - Darunia gives no check when Dodongo's Cavern opened before his dance.
 - A song on a freestanding spot shows as a green rupee: a song has no model, so the stand-in keeps the spot's template (`standins/mod.rs`, v0.33.0 and `main` on 2026-12-11). Tell zootr.
 - With dungeon shuffle, zootr's logic gives adult Link the Bottom of the Well door (`Bottom Of The Well Well Kakariko Side` in the adult Kakariko maps), but only a child fits through the hole at the well's bottom. A dungeon behind that door can need adult items that adult Link cannot bring. Use `teleport ForestTemple/ForestTemple` (or the dungeon's own spot). Tell zootr.
+- With dungeon shuffle, the Fire sage quest can reach `MeetDarunia` before the rolling Goron stops (`SageOfFire_Step01_DaruniaJr_BombHit` false): `GC Rolling Goron as Adult` cannot be done. Seen after the Fire Temple was entered through another door. Tell zootr.
+- Jabu-Jabu did not open his mouth for the fish after his dungeon was beaten through another door (Water quest at `Complete`). Setting `GaveFishToJabJab` and `JabJabOpenedMouth` opened him. Tell zootr.
+- An item from a player's own world: `/send_location` marks the check, but the client does not give it. The admin `/send <player> <item>` (Archipelago name) gives it. Make `just recover` do both, and drop the need for `just give` there.
 - `zootr ap open` has no music option. A normal seed can shuffle music (`zootr shuffle --audio area=random`), but an Archipelago seed cannot (v0.33.0 and `main` on 2026-12-11). Ask zootr for `--audio` on `ap open`. Then kaeporal can pass the choice of each player.
 
 ## OOTRR as a second randomizer
