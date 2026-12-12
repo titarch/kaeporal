@@ -16,6 +16,7 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 - Jabu-Jabu did not open his mouth for the fish after his dungeon was beaten through another door (Water quest at `Complete`). Setting `GaveFishToJabJab` and `JabJabOpenedMouth` opened him. Tell zootr.
 - An item from a player's own world: `/send_location` marks the check, but the client does not give it. The admin `/send <player> <item>` (Archipelago name) gives it. Make `just recover` do both, and drop the need for `just give` there.
 - The Water Temple's gate at the lake did not open for the Hookshot on its switch (adult, Iron Boots, Zora Tunic, on the lake bed). Dungeon shuffle was on, but this door led to the Water Temple itself, so the shuffle is likely not the cause. `teleport WaterTemple/WaterTemple_FromLakeHylia` was the workaround. Tell zootr.
+- `LLR Deku Scrub Grotto` (child Hyrule Field, mouth at -36.4, 150.7, 290.7): zootr's data gives it `stones = []` and its scrubs `needs = "always"`, but a bomb rock covers the mouth. Logic can put a needed item behind explosives it does not ask for. Tell zootr.
 - `zootr ap open` has no music option. A normal seed can shuffle music (`zootr shuffle --audio area=random`), but an Archipelago seed cannot (v0.33.0 and `main` on 2026-12-11). Ask zootr for `--audio` on `ap open`. Then kaeporal can pass the choice of each player.
 
 ## OOTRR as a second randomizer
