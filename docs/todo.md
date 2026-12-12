@@ -15,7 +15,7 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 - With dungeon shuffle, the Fire sage quest can reach `MeetDarunia` before the rolling Goron stops (`SageOfFire_Step01_DaruniaJr_BombHit` false): `GC Rolling Goron as Adult` cannot be done. Seen after the Fire Temple was entered through another door. Tell zootr.
 - Jabu-Jabu did not open his mouth for the fish after his dungeon was beaten through another door (Water quest at `Complete`). Setting `GaveFishToJabJab` and `JabJabOpenedMouth` opened him. Tell zootr.
 - An item from a player's own world: `/send_location` marks the check, but the client does not give it. The admin `/send <player> <item>` (Archipelago name) gives it. Make `just recover` do both, and drop the need for `just give` there.
-- With dungeon shuffle, the Water Temple's gate at the lake did not open for the Hookshot on its switch (adult, Iron Boots, Zora Tunic, on the lake bed). A teleport to the dungeon behind the door was the workaround. Tell zootr.
+- The Water Temple's gate at the lake did not open for the Hookshot on its switch (adult, Iron Boots, Zora Tunic, on the lake bed). Dungeon shuffle was on, but this door led to the Water Temple itself, so the shuffle is likely not the cause. `teleport WaterTemple/WaterTemple_FromLakeHylia` was the workaround. Tell zootr.
 - `zootr ap open` has no music option. A normal seed can shuffle music (`zootr shuffle --audio area=random`), but an Archipelago seed cannot (v0.33.0 and `main` on 2026-12-11). Ask zootr for `--audio` on `ap open`. Then kaeporal can pass the choice of each player.
 
 ## OOTRR as a second randomizer
