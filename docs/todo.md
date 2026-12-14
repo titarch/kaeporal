@@ -18,6 +18,7 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 - The Water Temple's gate at the lake did not open for the Hookshot on its switch (adult, Iron Boots, Zora Tunic, on the lake bed). Dungeon shuffle was on, but this door led to the Water Temple itself, so the shuffle is likely not the cause. `teleport WaterTemple/WaterTemple_FromLakeHylia` was the workaround. Tell zootr.
 - `LLR Deku Scrub Grotto` (child Hyrule Field, mouth at -36.4, 150.7, 290.7): zootr's data gives it `stones = []` and its scrubs `needs = "always"`, but a bomb rock covers the mouth. Logic can put a needed item behind explosives it does not ask for. Tell zootr.
 - `OGC Great Fairy Reward` held the player's own Fire Arrows: the get text showed, but `IsGet.Item_Arrow_Fire` stayed false (the Bow was held). `zootr give Item_Arrow_Fire` fixed it. Tell zootr.
+- `Fire Temple 1F Boss Key Chest`: zootr's logic reaches the Boss Key loop (Hammer pillar by the entrance) with no small key, but a locked door stands on that path. A seed can count on it before the key ring. Tell zootr.
 - `zootr ap open` has no music option. A normal seed can shuffle music (`zootr shuffle --audio area=random`), but an Archipelago seed cannot (v0.33.0 and `main` on 2026-12-11). Ask zootr for `--audio` on `ap open`. Then kaeporal can pass the choice of each player.
 
 ## OOTRR as a second randomizer
