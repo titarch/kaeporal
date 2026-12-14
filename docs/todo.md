@@ -19,7 +19,7 @@ kaeporal v0.2 uses zootr v0.33.0 and Longshot v4.1.0. A test on 2026-12-11 showe
 - `LLR Deku Scrub Grotto` (child Hyrule Field, mouth at -36.4, 150.7, 290.7): zootr's data gives it `stones = []` and its scrubs `needs = "always"`, but a bomb rock covers the mouth. Logic can put a needed item behind explosives it does not ask for. Tell zootr.
 - `OGC Great Fairy Reward` held the player's own Fire Arrows: the get text showed, but `IsGet.Item_Arrow_Fire` stayed false (the Bow was held). `zootr give Item_Arrow_Fire` fixed it. Tell zootr.
 - `Fire Temple 1F Boss Key Chest`: zootr's logic reaches the Boss Key loop (Hammer pillar by the entrance) with no small key, but a locked door stands on that path. A seed can count on it before the key ring. Tell zootr.
-- With dungeon shuffle, a Fire Temple beaten (Volvagia) before its Goron cells are opened frees the Gorons, and the cell chests never open: each chest's graph waits on a flag the freeing event sets (`#963cce38`, `#453a0d7e`, `#a5207b77`, `#4631d402`, `#7c6a945f`, `#0fa4811b`, `#20dc1f8a`). Setting the flags with a host fix opened them. Tell zootr.
+- With dungeon shuffle, a Fire Temple beaten (Volvagia) before its Goron cells are opened frees the Gorons, and the cell chests never open: each chest's graph waits on a flag the freeing event sets (`#963cce38`, `#7defc137`, `#453a0d7e`, `#a5207b77`, `#4631d402`, `#7c6a945f`, `#0fa4811b`, `#20dc1f8a`). Setting the flags with a host fix opened them. Tell zootr.
 - `zootr ap open` has no music option. A normal seed can shuffle music (`zootr shuffle --audio area=random`), but an Archipelago seed cannot (v0.33.0 and `main` on 2026-12-11). Ask zootr for `--audio` on `ap open`. Then kaeporal can pass the choice of each player.
 
 ## OOTRR as a second randomizer
