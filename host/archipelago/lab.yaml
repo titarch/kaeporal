@@ -1,0 +1,99 @@
+name: Test{slot}
+game: Ocarina of Time (znx)
+Ocarina of Time (znx):
+  npc_gifts: true
+  songs: true
+  scrubs: all
+  dungeon_rewards: true
+  boss_hearts: true
+  freestanding: true
+  scrub_prices: fixed
+  scrub_price_fixed: 10
+  open_forest: true
+  kakariko_gate: true
+  door_of_time: open
+  met_zelda: true
+  gerudo_fortress: fast
+  shuffle_dungeon_entrances: 'on'
+  shuffle_masks: true
+  rainbow_bridge: six_medallions
+  ganons_trials: all_six
+  no_tutorials: true
+  skipped_cutscenes:
+  - Skip the Intro
+  - Skip Saria's Greeting
+  menus: true
+  quiet_navi: true
+  progressive_items: true
+  no_pickup_texts: true
+  adult_deku_tree: true
+  hints: always
+  altar_hint: true
+  plant_beans: true
+  beans: shuffled
+  early_granny: true
+  talon_one_cucco: true
+  fast_fishing: true
+  fishing_any_size: true
+  memory_game_one_round: true
+  dampe_first_dig: true
+  keys: rings
+  boss_keys: shuffled
+  maps_compasses: start
+  local_items:
+  - Bottom of the Well Key Ring
+  - Fire Temple Key Ring
+  - Forest Temple Key Ring
+  - Ganon's Castle Key Ring
+  - Gerudo Training Ground Key Ring
+  - Shadow Temple Key Ring
+  - Spirit Temple Key Ring
+  - Water Temple Key Ring
+  - Bottom of the Well Small Key
+  - Fire Temple Small Key
+  - Forest Temple Small Key
+  - Ganon's Castle Small Key
+  - Gerudo Training Ground Small Key
+  - Shadow Temple Small Key
+  - Spirit Temple Small Key
+  - Water Temple Small Key
+  - Forest Temple Boss Key
+  - Fire Temple Boss Key
+  - Water Temple Boss Key
+  - Shadow Temple Boss Key
+  - Spirit Temple Boss Key
+  - Ganon's Castle Boss Key
+  ice_traps: some
+  start_inventory_from_pool:
+    Kokiri Sword: 1
+    Progressive Ocarina: 1
+    Keaton Mask: 1
+    Skull Mask: 1
+    Spooky Mask: 1
+    Bunny Hood: 1
+    Goron Mask: 1
+    Zora Mask: 1
+    Gerudo Mask: 1
+    Mask of Truth: 1
+  exclude_locations:
+  - DMT Biggoron
+  - Kak 10 Gold Skulltula Reward
+  - Kak 20 Gold Skulltula Reward
+  - Kak 30 Gold Skulltula Reward
+  - Kak 40 Gold Skulltula Reward
+  - Kak 50 Gold Skulltula Reward
+  - GC Darunias Joy
+  - GC Rolling Goron as Adult
+  - Kak Sheik in Kakariko
+  - Kak Windmill Burned Chest
+  anju_cucco_count: 1
+  big_poe_count: 1
+  frogs: heart_pieces
+  skip_epona_race: true
+  blue_fire_arrows: true
+  great_fairy_prices: fixed
+  great_fairy_price_fixed: 0
+  jabu_open: true
+  randomizer_tab: true
+  keep_progress: true
+  key_colors: true

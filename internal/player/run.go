@@ -178,12 +178,23 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := writeJSON(l.State(), st); err != nil {
 		return err
 	}
-	if err := r.zootrConfig(cfg); err != nil {
+	if err := r.zootrConfig(cfg, act.Zootr); err != nil {
 		return err
+	}
+	if !p.Slot && usesHarness(act.Zootr) {
+		if err := l.checkInstalled(act, cfg.Invite.Player); err != nil {
+			r.say("refreshing the installed slot (%v)", err)
+			p.Slot, p.Update = true, !p.Build
+		}
 	}
 	if p.Slot {
 		if err := r.slot(ctx, cfg, act); err != nil {
 			return err
+		}
+		if usesHarness(act.Zootr) {
+			if err := l.checkInstalled(act, cfg.Invite.Player); err != nil {
+				return fmt.Errorf("checking the new zootr install: %w", err)
+			}
 		}
 	}
 	// every start: an upgrade from Longshot 3 keeps the game but has no trust.json yet
@@ -206,12 +217,6 @@ func Run(ctx context.Context, o Options) (err error) {
 			return err
 		}
 	}
-	if p.Slot {
-		st.Game = act.Game
-	}
-	if err := writeJSON(l.State(), st); err != nil {
-		return err
-	}
 	game, ok := r.buildInfo(ctx)
 	if !ok {
 		return errors.New("Longshot says the game is not built for this seed: the log has the build's lines")
@@ -220,7 +225,21 @@ func Run(ctx context.Context, o Options) (err error) {
 	if gone := cleanBuilds(filepath.Join(l.Version(), "builds"), filepath.Dir(game)); len(gone) > 0 {
 		r.note("removed the old game folders %v", gone)
 	}
-	if err := r.zootrConfig(cfg); err != nil {
+	if err := r.zootrConfig(cfg, act.Zootr); err != nil {
+		return err
+	}
+	if usesHarness(act.Zootr) {
+		if err := l.checkInstalled(act, cfg.Invite.Player); err != nil {
+			return fmt.Errorf("checking the installed slot before launch: %w", err)
+		}
+	}
+	if dir, err := l.archivePreviousSaves(st.Game, act.Game); err != nil {
+		return fmt.Errorf("preserving the previous game's saves: %w", err)
+	} else if dir != "" {
+		r.say("kept the previous game's saves in %s", dir)
+	}
+	st.Game = act.Game
+	if err := writeJSON(l.State(), st); err != nil {
 		return err
 	}
 	r.invite = cfg.Invite
@@ -395,18 +414,23 @@ func archiveExt(url string) string {
 	return ""
 }
 
-func (r *runner) zootrConfig(cfg Config) error {
+func usesHarness(version string) bool { return !newer("v0.36.0", version) }
+
+func (r *runner) zootrConfig(cfg Config, version string) error {
 	l := r.Layout
 	app := r.game
 	if app == "" {
 		app = filepath.Join(l.Version(), "builds", "default", exe("longshot-game")) // (not built yet: rewritten after the build)
 	}
+	target := map[string]any{"name": "kaeporal", "app": app, "mod_dir": l.SeedMod(), "bridge": l.Bridge()}
+	// Since 0.36, ap open only registers an installed seed for a harness target.
+	if usesHarness(version) {
+		target["harness"] = true
+	}
 	return writeJSON(l.ZootrConfig(), map[string]any{
-		"game":   cfg.Dump,
-		"picked": "kaeporal",
-		"targets": []map[string]any{{
-			"name": "kaeporal", "app": app, "mod_dir": l.SeedMod(), "bridge": l.Bridge(),
-		}},
+		"game":    cfg.Dump,
+		"picked":  "kaeporal",
+		"targets": []map[string]any{target},
 	})
 }
 

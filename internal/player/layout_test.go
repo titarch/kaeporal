@@ -63,3 +63,56 @@ func TestInputs(t *testing.T) {
 		t.Error("accepted a file that is neither")
 	}
 }
+
+func TestArchivePreviousSaves(t *testing.T) {
+	l := Layout{Root: t.TempDir()}
+	for _, name := range []string{"save", "save-work"} {
+		dir := filepath.Join(l.Saves(), name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "slot"), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, prev := range []string{"", "AP_2"} {
+		if dst, err := l.archivePreviousSaves(prev, "AP_2"); err != nil || dst != "" {
+			t.Fatalf("unexpected move for %q: %q, %v", prev, dst, err)
+		}
+	}
+	if _, err := l.archivePreviousSaves("../bad", "AP_2"); err == nil {
+		t.Fatal("accepted invalid previous game")
+	}
+	dst, err := l.archivePreviousSaves("AP_1", "AP_2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"save", "save-work"} {
+		got, err := os.ReadFile(filepath.Join(dst, "saves", name, "slot"))
+		if err != nil || string(got) != name {
+			t.Fatalf("lost %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(l.Saves()); !os.IsNotExist(err) {
+		t.Fatal("previous saves still in play")
+	}
+	if dst, err := l.archivePreviousSaves("AP_1", "AP_2"); err != nil || dst != "" {
+		t.Fatalf("retry after interrupted state write: %q, %v", dst, err)
+	}
+}
+
+func TestArchiveFailureKeepsSaves(t *testing.T) {
+	l := Layout{Root: t.TempDir()}
+	if err := os.MkdirAll(l.Saves(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.Root, "previous-games"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.archivePreviousSaves("AP_1", "AP_2"); err == nil {
+		t.Fatal("failed archive ignored")
+	}
+	if _, err := os.Stat(l.Saves()); err != nil {
+		t.Fatal(err)
+	}
+}

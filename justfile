@@ -5,6 +5,11 @@ files_port := "38282"
 default:
     @just --list
 
+# Test the candidate stack in a private Linux profile (see docs/lab.md).
+[positional-arguments]
+lab *args:
+    @python3 -B tools/lab.py "$@"
+
 # start the Pangolin site connector
 site-up:
     @test -f host/site/.env || { echo "host/site/.env missing: copy host/site/.env.example and fill it in"; exit 1; }

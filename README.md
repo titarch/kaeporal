@@ -11,6 +11,8 @@ built game or a seed's mod files. This repository holds code, version pins and p
 Quick reference: [docs/cheatsheet.md](docs/cheatsheet.md) for the host and the guest, and
 [docs/player-guide.md](docs/player-guide.md) for the guest's first start.
 
+Use the [headless test profile](docs/lab.md) to check a candidate version or reproduce a bug on Linux.
+
 ## The parts
 
 ```mermaid
@@ -79,8 +81,8 @@ flowchart TD
     PL --> C["connect zootr to the room"] --> E([play])
 ```
 
-A new room replaces the old one. Kaeporal keeps a copy of the old room's saves. If the room does not answer, kaeporal
-stops and says so: the host must start it first.
+When the game ID changes, Kaeporal moves the old saves into `previous-games/` under its data folder.
+It checks the installed slot before launch. If the room does not answer, Kaeporal stops and asks the host to start it.
 
 ## How the host starts a new game
 

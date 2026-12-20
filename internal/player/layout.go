@@ -62,6 +62,40 @@ func (l Layout) Slots() string        { return filepath.Join(l.Root, "slots") }
 func (l Layout) Logs() string         { return filepath.Join(l.Root, "logs") }
 func (l Layout) Slot(g string) string { return filepath.Join(l.Slots(), g+".apznx") }
 
+// Keep save and save-work together. An old file can report its checks to the
+// new room. Keep these archives separate from the rotating repair backups.
+func (l Layout) archivePreviousSaves(previous, next string) (string, error) {
+	if previous == next || previous == "" || next == "" {
+		return "", nil
+	}
+	if !gameName.MatchString(previous) || !gameName.MatchString(next) {
+		return "", errors.New("invalid game ID")
+	}
+	info, err := os.Lstat(l.Saves())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("expected a save directory at %s", l.Saves())
+	}
+	dir := filepath.Join(l.Root, "previous-games")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	dst, err := os.MkdirTemp(dir, previous+"-")
+	if err != nil {
+		return "", err
+	}
+	if err := os.Rename(l.Saves(), filepath.Join(dst, "saves")); err != nil {
+		os.Remove(dst) // still empty
+		return "", err
+	}
+	return dst, nil
+}
+
 // Bridge is the game's control socket (Linux) or pipe (Windows) that zootr reads the game through.
 func (l Layout) Bridge() string {
 	if runtime.GOOS == "windows" {

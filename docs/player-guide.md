@@ -28,7 +28,8 @@ NOTE: Do not move or delete your `.nup` file after the first start. The game rea
 1. Double-click `kaeporal.exe`.
 2. Wait for the game to start.
 
-When the host starts a new game, kaeporal gets it and builds again. This takes one or two minutes.
+When the host starts a new game, Kaeporal installs it and builds again. A tool update can take several minutes.
+Kaeporal keeps the old saves in `%LOCALAPPDATA%\kaeporal\previous-games`. Start a new file for the new game.
 
 ## When you stop playing
 

@@ -1,0 +1,43 @@
+# Overlays for the two-player lab preset. Use "just lab generate" to expand them.
+# Keep the story, music scenes and six trials. Skip repeated interruptions.
+shared:
+  bunny_hood_speed: 120
+  one_tap_songs: true
+  chest_size: small
+  bowling_all_prizes: true
+  chest_game_sure_win: true
+  biggoron_no_clock: true
+  owl_always_flies: true
+  day_skulltulas: true
+  skipped_cutscenes:
+    - Skip Kaepora Gaebora
+    - Skip Area Intros
+  # The lab baseline leaves these in the pool to reproduce the cell bug.
+  exclude_locations:
+    - Fire Temple 1F Big Lava Room Lower Open Door Chest
+    - Fire Temple 1F Big Lava Room Blocked Door Chest
+    - Fire Temple 1F Near Boss Chest
+    - Fire Temple 1F Boss Key Chest
+    - Fire Temple 2F Boulder Maze Shortcut Chest
+    - Fire Temple 3F Boulder Maze Lower Chest
+    - Fire Temple 3F Boulder Maze Upper Chest
+    - Fire Temple 3F Boulder Maze Side Room Chest
+    - Fire Temple 3F Highest Goron Chest
+
+presets:
+  shops: &shops
+    shopsanity: true
+    shop_slots: 2
+    shop_prices: fixed
+    shop_price_fixed: 10
+    merchants: true
+    merchant_prices: fixed
+    merchant_price_fixed: 10
+    full_wallets: true
+  combined:
+    <<: *shops
+    shuffle_boss_entrances: 'on'
+  bosses:
+    shuffle_boss_entrances: 'on'
+  ages:
+    both_ages: [Hookshot, Longshot, Boomerang]
