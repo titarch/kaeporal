@@ -2,6 +2,7 @@ package player
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -68,8 +69,12 @@ func visitFix(state []byte) (room.Fix, bool) {
 func (r *runner) zootr(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.Layout.Zootr(), args...)
-	cmd.Env = r.env()
+	program, config := r.Layout.Zootr(), r.Layout.ZootrConfig()
+	if r.splitCLI {
+		program, config = r.Layout.Diagnostics(), r.Layout.DiagnosticsConfig()
+	}
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Env = append(filterEnv(os.Environ()), "ZOOTR_CONFIG="+config)
 	cmd.Dir = r.Layout.Root
 	return cmd.CombinedOutput()
 }

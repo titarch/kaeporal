@@ -10,13 +10,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/titarch/kaeporal/internal/manifest"
 	"github.com/titarch/kaeporal/internal/room"
 )
 
 func TestHarnessTarget(t *testing.T) {
 	l := Layout{Root: t.TempDir()}
 	r := runner{Options: Options{Layout: l}}
-	for _, version := range []string{"v0.33.0", "v0.36.0", "v0.38.0"} {
+	for _, version := range []string{"v0.33.0", "v0.36.0", "v0.38.0", "v0.39.0", "v0.45.0"} {
 		for _, app := range []string{"", "final/game"} {
 			r.game = app
 			if err := r.zootrConfig(Config{}, version); err != nil {
@@ -32,7 +33,19 @@ func TestHarnessTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := cfg.Targets[0]
-			if got.Harness != (version != "v0.33.0") || got.Bridge != l.Bridge() || app != "" && got.App != app {
+			if version == "v0.39.0" || version == "v0.45.0" {
+				if !checksHistory(version) {
+					t.Fatal("missing history check")
+				}
+				if err := readJSON(l.DiagnosticsConfig(), &cfg); err != nil {
+					t.Fatal(err)
+				}
+				d := cfg.Targets[0]
+				if !d.Harness || d.App != got.App || d.Bridge != got.Bridge {
+					t.Errorf("different diagnostic target %+v", d)
+				}
+			}
+			if got.Harness != (version == "v0.36.0" || version == "v0.38.0") || got.Bridge != l.Bridge() || app != "" && got.App != app {
 				t.Fatalf("target for %s: %+v", version, got)
 			}
 		}
@@ -84,4 +97,20 @@ func TestInstalledIdentity(t *testing.T) {
 	}
 	write(l.Slot(a.Game), []byte("wrong slot"))
 	check()
+}
+
+func TestRequireDiagnostics(t *testing.T) {
+	r := runner{Options: Options{Layout: Layout{Root: t.TempDir()}}}
+	v := manifest.Versions{Zootr: manifest.Tool{Version: "v0.45.0"}}
+	if err := r.prepareDiagnostics(t.Context(), v); err == nil {
+		t.Fatal("accepted missing helper")
+	}
+	v.Diagnostics = &manifest.Tool{Version: "v0.38.0"}
+	if err := r.prepareDiagnostics(t.Context(), v); err == nil {
+		t.Fatal("accepted stale helper")
+	}
+	v.Zootr.Version = "v0.38.0"
+	if err := r.prepareDiagnostics(t.Context(), v); err != nil || r.splitCLI {
+		t.Fatal("old single-CLI support failed", err)
+	}
 }

@@ -14,12 +14,13 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host" / "archipelago"))
 import accessible
 
-ZNX = "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.38.0/"
-LONGSHOT = "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.2.0/"
-BUILDER_SHA = "1ce76de78231287aa2a2604750da34bce41f813d99807b40ead2658bfc7e032c"
-TAR_SHA = "7830a8a85bae10b7aa6f35ee51d703b5fab9d295f81672609bdfa89c7b1e0fd5"
-CLI_SHA = "862a0349ba3744e304b1cbebc6434502dd0bd3d0b72b20293f34550f84f4121c"
-PRESETS = ("baseline", "combined", "shops", "bosses", "ages")
+ZNX = "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.45.0/"
+LONGSHOT = "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.3.1/"
+BUILDER_SHA = "38838335229dc72d589cb488c5241b89840b16e918bc5cfaab7ec64ddbb80508"
+TAR_SHA = "2db65ca95eb22f243fa9b4b5161dda66fc633bbe764e0e84087ffd8c02ac52ef"
+CLI_SHA = "e4a554ae50a5787ae2583d7e50e4c2215a051b3f95ae26e78ad2df7ae1ba991d"
+MIXED = ("souls", "souls-full", "hunt")
+PRESETS = ("baseline", "market", "combined", "shops", "bosses", "ages", *MIXED)
 BRIDGES = ("six_medallions", "every_boss", "stones_and_medallions")
 WARPS = ("Prelude of Light", "Serenade of Water")
 
@@ -118,11 +119,37 @@ def expected_settings(changes, options):
     return expected
 
 
+def chain_lengths(pins, entrances, bosses):
+    """Follow a dungeon's boss door to the next destination. Keep paired returns out of the walk."""
+    onward = {door.split(">", 1)[0]: door for door in bosses}
+    seen = set()
+    lengths = []
+    for door in entrances - bosses:
+        depth = 0
+        while True:
+            target = pins[door]
+            name = target.split(">", 1)[1].split("@", 1)[0]
+            if name not in onward:
+                break
+            door = onward[name]
+            if door in seen:
+                raise ValueError("Repeated dungeon in entrance chain")
+            seen.add(door)
+            depth += 1
+        lengths.append(depth)
+    if seen != bosses:
+        raise ValueError("Dungeon chain has no outside entrance")
+    return lengths
+
+
 def check_slot(seed, doors, expected=None):
     settings = seed["settings"]
     required = {"shuffle-dungeon-entrances": "on", "shuffle-boss-entrances": "off",
                 "mixed-entrance-pools": False, "decoupled-entrances": False,
-                "shuffle-overworld-entrances": False, "shuffle-spawns": False, "starting-age": "child",
+                "shuffle-overworld-entrances": False, "shuffle-interior-entrances": False,
+                "shuffle-grotto-entrances": False, "shuffle-owl-drops": False, "shuffle-warp-songs": False,
+                "keys": "anywhere", "key-rings": "on", "boss-keys": "anywhere",
+                "open-forest": "open", "dungeon-rewards": "anywhere", "shuffle-spawns": False, "starting-age": "child",
                 "lock-overworld-doors": False, "frogs": "heart-pieces", "cows": False,
                 "ganons-trials": "all-six", "ganons-boss-key": "keys",
                 "great-fairy-prices": "fixed", "great-fairy-price-fixed": 0,
@@ -135,21 +162,47 @@ def check_slot(seed, doors, expected=None):
     fronts = {d for d, row in doors.items() if row["kind"] == "into" and not row["ganon"]}
     shuffle_bosses = settings["shuffle-boss-entrances"] == "on"
     bosses = {d for d, row in doors.items() if shuffle_bosses and row["kind"] == "boss-into"}
+    buildings = settings["shuffle-interior-entrances"]
+    mixed = settings["mixed-entrance-pools"]
+    interiors = {d for d, row in doors.items() if buildings and row["kind"] == "interior-into"}
+    full = settings["shuffle-grotto-entrances"]
+    grottos = {d for d, row in doors.items() if full and row["kind"] == "grotto-into"}
     pairs = seed["rolls"]["doors"]
     pins = dict(pin.split("=", 1) for pin in pairs)
+    entrances = fronts | interiors | bosses | grottos
+    pools = [entrances] if mixed else [fronts, interiors, bosses, grottos]
     if (len(fronts) != 11 or len(bosses) != (8 if shuffle_bosses else 0) or len(pairs) != len(pins)
-            or len(pins) != 2 * (len(fronts) + len(bosses))
-            or {pins[d] for d in fronts} != fronts or {pins[d] for d in bosses} != bosses):
+            or len(interiors) != (29 if buildings else 0)
+            or len(grottos) != (33 if full else 0)
+            or set(pins) != entrances | {doors[d]["pair"] for d in entrances}
+            or any({pins[d] for d in pool} != pool for pool in pools)):
         raise ValueError("Incomplete dungeon shuffle")
-    for src in fronts | bosses:
+    if mixed:
+        choices = accessible.mixed_choices(doors, full)
+        if any(dst not in choices[src] for src, dst in pins.items()):
+            raise ValueError("Invalid mixed entrance or return")
+        count = sum(pins[d] in fronts for d in interiors)
+        if not count and not full:
+            raise ValueError("No buildings and dungeons traded places")
+        print(f"Slot {seed['player']}: {count} buildings lead to dungeons.")
+        if full:
+            lengths = chain_lengths(pins, entrances, bosses)
+            direct = sum(pins[d] in bosses for d in entrances - bosses)
+            if not direct:
+                raise ValueError("No boss rooms outside dungeons")
+            print(f"Boss rooms behind exterior doors: {direct}. "
+                  f"Most consecutive dungeon boss doors: {max(lengths)}.")
+    elif buildings and {d for d in interiors if pins[d] != d} != set(accessible.MARKET):
+        raise ValueError("Unexpected Market door shuffle")
+    for src in entrances:
         dst = pins[src]
         if pins[doors[dst]["pair"]] != doors[src]["pair"]:
             raise ValueError("A return route changed")
         # Boss rooms only need one valid age. The host checks all eight defeat events.
         allowed = {age for age, edges in doors[src]["leaves"].items()
                    if any(edge["rule"] is not False for edge in edges)}
-        ages = set(doors[dst]["lands"])
-        if not ages & allowed or (src in fronts and not ages <= allowed):
+        ages = accessible.required_ages(dst, doors[dst])
+        if not ages & allowed or (dst in fronts and not ages <= allowed):
             raise ValueError("An entrance is unavailable at the required age")
     return sum(pins[d] != d for d in fronts)
 
@@ -173,18 +226,35 @@ def check_sales(seed, placements, sales):
 def check_warp_exits(world):
     """Require a normal exit with no item condition, independent of the menu warp."""
     for age in ("child", "adult"):
-        for song, area, door, target in (
-            ("Prelude of Light", "market", "market>hyrule-field", "hyrule-field"),
-            ("Serenade of Water", "hyrule-field", "hyrule-field>kakariko-village", "kakariko-village"),
+        for key, song, area, door, target in (
+            ("light-prelude", "Prelude of Light", "market", "market>hyrule-field", "hyrule-field"),
+            ("water-serenade", "Serenade of Water", "hyrule-field", "hyrule-field>kakariko-village", "kakariko-village"),
         ):
             start = f"{area}-{age}"
-            arrivals = [e for e in world["exits"] if e["from"] == f"anywhere-{age}" and e["to"] == start]
-            if not any(song in part.get("items", ()) for e in arrivals
-                       for part in world["rules"][e["rule"]["ref"]]["all"]):
+            group, = [g for g in world["warps"] if g["setting"] == "shuffle-warp-songs"]
+            arrival = group["warps"][key][age]
+            rule = world["rules"][arrival["rule"]["ref"]]
+            if (arrival["from"] != f"anywhere-{age}" or arrival["to"] != start
+                    or not any(song in part.get("items", ()) for part in rule["all"])):
                 raise ValueError(f"Unknown warp landing for {song}")
             exits = world["doors"][door]["vanilla"]
             if not any(e["from"] == start and e["to"] == f"{target}-{age}" and e["rule"] is True for e in exits):
                 raise ValueError(f"No unconditional {age} exit for {song}")
+
+
+def check_shuffled_warps(world, rolls):
+    songs, owls = world["warps"]
+    pins = rolls["warps"]
+    areas = {s["spawn"]: s["area"] for s in world["spawns"]["starts"] if s["age"] == "child"}
+    taken = set()
+    for kind, group in (("songs", songs), ("owls", owls)):
+        if set(pins[kind]) != set(group["warps"]):
+            raise ValueError("Missing or unexpected warp")
+        for pin in pins[kind].values():
+            landing = pin if kind == "songs" else {"child": pin}
+            if landing not in group["landings"] or areas[landing["child"]] in taken:
+                raise ValueError("Invalid or repeated warp area")
+            taken.add(areas[landing["child"]])
 
 
 def audit(room, world, changes=None, warps=False, player=1, names=("Test1", "Test2")):
@@ -195,7 +265,8 @@ def audit(room, world, changes=None, warps=False, player=1, names=("Test1", "Tes
         options = json.loads(z.read("znx/data/options.json"))
         items = {i["name"]: i["id"] for i in json.loads(z.read("znx/data/items.json"))}
         warp_ids = {i: items[song] for i, song in enumerate(WARPS, 1)}
-    if warps:
+    shuffled = (changes or {}).get("shuffle_warp_songs", False)
+    if warps and not shuffled:
         check_warp_exits(data)
     expected = expected_settings(changes or {}, {entry["id"]: entry for entry in options})
     with zipfile.ZipFile(room) as z:
@@ -203,12 +274,14 @@ def audit(room, world, changes=None, warps=False, player=1, names=("Test1", "Tes
     players = {}
     changed = 0
     counts = []
-    for data in slots:
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
+    for slot_data in slots:
+        with zipfile.ZipFile(io.BytesIO(slot_data)) as z:
             seed = json.loads(z.read("seed.json"))
             placements = json.loads(z.read("placements.json"))
             counts.append(len(placements))
         changed += check_slot(seed, doors, expected)
+        if shuffled:
+            check_shuffled_warps(data, seed["rolls"])
         check_sales(seed, placements, sales)
         if warps:
             owner = seed["player"]
@@ -219,7 +292,7 @@ def audit(room, world, changes=None, warps=False, player=1, names=("Test1", "Tes
                 reward = entry.get("foreign", {})
                 if entry.get("own", reward.get("id")) == warp_ids[reward.get("player", owner)]:
                     raise ValueError("A starting warp also appeared in the item pool")
-        players[seed["slot"]] = data
+        players[seed["slot"]] = slot_data
     if len(slots) != 2 or set(players) != set(names):
         raise ValueError("Unexpected test room")
     print(f"Checks per player: {sorted(counts)}")
@@ -234,7 +307,7 @@ def generate_room(lab, seed, preset="baseline", bridge=BRIDGES[0], warps=False, 
     names = slot_names(source) if source else ("Test1", "Test2")
     folder = Path(tempfile.mkdtemp(prefix=f"{prefix}{preset}{marker}-{seed}-", dir=lab))
     patched = folder / "znx.apworld"
-    accessible.patch(world, patched)
+    accessible.patch(world, patched, market=preset == "market", mixed=preset in MIXED, full=preset == "souls-full")
     players = folder / "players"
     output = folder / "output"
     players.mkdir()
@@ -254,8 +327,11 @@ def generate_room(lab, seed, preset="baseline", bridge=BRIDGES[0], warps=False, 
                         "--player_files_path", "/players", "--outputpath", "/output", "--seed", str(seed)],
                        check=True, stdout=file, stderr=subprocess.STDOUT, timeout=300)
     messages = log.read_text()
+    checks = ("Dungeon", "Building") if preset in MIXED else ("Dungeon",)
+    if preset == "souls-full":
+        checks += ("Grotto",)
     if "Archipelago (0.6.8)" not in messages or any(
-        f"Dungeon access verified after balancing for slot {n}" not in messages for n in (1, 2)
+        f"{check} access verified after balancing for slot {n}" not in messages for n in (1, 2) for check in checks
     ):
         raise RuntimeError(f"Missing generation checks in {log}")
     room, = output.glob("AP_*.zip")
@@ -270,7 +346,7 @@ def generate_room(lab, seed, preset="baseline", bridge=BRIDGES[0], warps=False, 
 
 
 def fetch_tools(builder, zootr):
-    download(builder, LONGSHOT + "longshot-builder-v4.2.0-linux-x64", BUILDER_SHA)
+    download(builder, LONGSHOT + "longshot-builder-v4.3.1-linux-x64", BUILDER_SHA)
     archive = zootr.with_suffix(".tar.gz")
     download(archive, ZNX + "zootr-linux-x86_64.tar.gz", TAR_SHA)
     if not zootr.exists():
@@ -287,10 +363,10 @@ def verify_install(slot, tools):
     history = json.loads((tools / "history/index.json").read_text())
     entry, = [e for e in history["entries"] if e["id"] == history["installed"]]
     record = entry["extras"]["ap"]
-    if (history["installed_by"] != "0.38.0" or record["world_version"] != "0.38.0"
-            or record["compat"] != 11 or record["server"]
+    if (history["installed_by"] != "0.45.0" or record["world_version"] != "0.45.0"
+            or record["compat"] != 15 or record["server"]
             or any(record[key] != seed[key] for key in ("seed", "player", "slot", "settings"))
-            or record["rolls"] != {"spawns": None, **seed["rolls"]}):
+            or record["rolls"] != {"spawns": None, "warps": None, **seed["rolls"]}):
         raise ValueError("The installed test slot does not match the generated seed")
 
 

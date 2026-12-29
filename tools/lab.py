@@ -9,17 +9,20 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import zipfile
 
 import lab_setup as setup_tools
 
 ROOT = Path(__file__).resolve().parents[1]
-LAB = ROOT / ".kaeporal-lab"
+LAB = ROOT / ".kaeporal-lab" / "game-four"
 TOOLS = LAB / "tools"
 PROFILE = LAB / "profile"
 SOCKET = LAB / "control.sock"
 CONFIG = TOOLS / "config.json"
 BUILDER = TOOLS / "longshot-builder"
-ZOOTR = TOOLS / "zootr"
+ZOOTR = TOOLS / "diagnostics/zootr"
+PLAYER = TOOLS / "zootr"
+DIAGNOSTICS = TOOLS / "diagnostics/config.json"
 FLAGS = (
     "Step_Goto_HyruleCastle", "IsVisitLocation.KokiriForest", "IsVisitLocation.HyruleField",
     "HyruleField_ArriveEntrance", "HyruleField_ChangeENV", "HavePlayedEvent.Dm_HrlField_0000",
@@ -42,7 +45,10 @@ def environment():
 
 
 def run(*cmd, timeout=60):
-    return subprocess.check_output(cmd, env=environment(), cwd=LAB, text=True, timeout=timeout).strip()
+    env = environment()
+    if cmd[0] == ZOOTR:
+        env["ZOOTR_CONFIG"] = str(DIAGNOSTICS)
+    return subprocess.check_output(cmd, env=env, cwd=LAB, text=True, timeout=timeout).strip()
 
 
 def builder(*args):
@@ -227,26 +233,110 @@ def field_test():
     print("Field clock advanced. Map and music passed after a second crossing.")
 
 
+def escape_test():
+    """Reproduce the adult GTG warp and the two Water Temple exits on the Market trial."""
+    with zipfile.ZipFile(LAB / "slot.apznx") as slot:
+        doors = json.loads(slot.read("seed.json"))["rolls"]["doors"]
+    if "water-temple>hyrule-field=forest-temple>sacred-forest-meadow" not in doors:
+        raise RuntimeError("Expected the Water Temple at Sacred Forest Meadow. Use Market 412906, player 1.")
+
+    def arrive(area):
+        # A first visit can queue a remote reward message above the new map.
+        # Only advance dialogue once the game has actually reached this destination.
+        wait_for(lambda s: s.get("map") == area and (s.get("game") or {}).get("map") == area
+                 and not s["game"].get("loading", True))
+        if enter(60) != area:
+            raise RuntimeError(f"Unexpected transition on arrival in {area}")
+        time.sleep(2)
+        if not run(ZOOTR, "dev", "state").startswith(area + " as adult"):
+            raise RuntimeError(f"Expected adult Link in {area}")
+
+    def shot(name):
+        control("shot", str(folder / (name + ".png")), "--timeout", "15")
+
+    if enter() != "KokiriForest_Child":
+        raise RuntimeError("Expected a fresh child start")
+    folder = LAB / "captures" / f"{time.time_ns()}-escape"
+    folder.mkdir(parents=True)
+    print(folder, flush=True)
+    time.sleep(3)
+    run(ZOOTR, "dev", "teleport", "Market_Adult/Market_Entrance")
+    arrive("Market_Adult")
+    run(ZOOTR, "dev", "teleport", "GerudoTrainingGround/GerudoTrainingGround_FromGerudoFortress")
+    arrive("GerudoTrainingGround")
+    press("Plus")
+    time.sleep(2)
+    press("R")
+    time.sleep(2)
+    shot("gtg-system")
+    press("Y")
+    time.sleep(2)
+    press("Down")
+    time.sleep(1)
+    shot("gtg-warp")
+    press("A")
+    arrive("Market_Adult")
+    shot("gtg-return")
+    print("GTG emergency warp reached the adult Market.", flush=True)
+
+    run(ZOOTR, "dev", "teleport", "WaterTemple/WaterTemple_FromLakeHylia")
+    arrive("WaterTemple")
+    for item in ("zora-tunic", "iron-boots"):
+        if "equipped" not in run(ZOOTR, "dev", "equip", item):
+            raise RuntimeError(f"Could not equip {item}")
+        time.sleep(2)
+    time.sleep(3)
+    for index, area in enumerate(("SacredForestMeadow_Adult", "WaterTemple", "SacredForestMeadow_Adult")):
+        control("stick", "L", "0", "-1", "--frames", "215", "--exclusive")
+        arrive(area)
+        shot(f"crossing-{index}")
+        print(f"Crossing {index + 1} reached {area}.", flush=True)
+
+    # Equipping the boots leaves the cursor on Equipment, two tabs from System.
+    press("Plus")
+    time.sleep(2)
+    for _ in range(2):
+        press("R")
+        time.sleep(1)
+    shot("system")
+    press("A")
+    time.sleep(2)
+    shot("save")
+    press("Up")
+    time.sleep(1)
+    start = time.time_ns()
+    press("A")
+    time.sleep(5)
+    shot("saved")
+    if not any(f.stat().st_mtime_ns >= start and f.stat().st_size
+               for f in PROFILE.glob("saves/save/*/*/progress.sav")):
+        raise RuntimeError("No new save after the second exit")
+    print("Manual save written after the second exit.")
+
+
 def check_target():
     setup_tools.verify_install(LAB / "slot.apznx", TOOLS)
     target, = json.loads(CONFIG.read_text())["targets"]
     if (target["bridge"] != str(SOCKET) or target["mod_dir"] != str(PROFILE / "mods/zootr")
-            or not target.get("harness") or not Path(target["app"]).resolve(strict=True).is_relative_to(TOOLS)):
+            or target.get("harness") or not Path(target["app"]).resolve(strict=True).is_relative_to(TOOLS)):
         raise ValueError("Invalid test target")
+    diagnostics = json.loads(DIAGNOSTICS.read_text())
+    if diagnostics != {**json.loads(CONFIG.read_text()), "targets": [{**target, "harness": True}]}:
+        raise ValueError("Diagnostics target does not match the test profile")
 
 
-def launch(smoke):
+def launch(trial=None):
     saves = PROFILE / "saves"
     archive = LAB / "runs" / str(time.time_ns())
     archive.mkdir(parents=True)
-    if smoke and saves.exists():
+    if trial and saves.exists():
         saves.rename(archive / "previous")
     try:
         with (archive / "game.log").open("w") as log:
             process = subprocess.Popen([BUILDER, "play", "--profile", PROFILE, "--output", "text"],
                                        env=environment(), cwd=LAB, stdout=log, stderr=subprocess.STDOUT)
             try:
-                if not smoke:
+                if not trial:
                     if process.wait():
                         raise RuntimeError(f"Game failed. See {log.name}")
                     return
@@ -255,7 +345,7 @@ def launch(smoke):
                     if process.poll() is not None or time.monotonic() > end:
                         raise RuntimeError(f"Game failed to start. See {log.name}")
                     time.sleep(0.2)
-                field_test()
+                trial()
             finally:
                 if process.poll() is None:
                     try:
@@ -263,7 +353,7 @@ def launch(smoke):
                     finally:
                         process.wait(timeout=45)
     finally:
-        if smoke and not SOCKET.exists():
+        if trial and not SOCKET.exists():
             if saves.exists():
                 saves.rename(archive / "trial")
             if (archive / "previous").exists():
@@ -273,7 +363,9 @@ def launch(smoke):
 def setup_game(dump, seed, preset, bridge, warps, player):
     if not dump.is_file():
         raise ValueError("Expected a game dump file")
-    setup_tools.fetch_tools(BUILDER, ZOOTR)
+    if not ZOOTR.exists() or run(ZOOTR, "--version") != "zootr-cli 0.45.0":
+        raise RuntimeError("Run python3 tools/build_diagnostics.py first")
+    setup_tools.fetch_tools(BUILDER, PLAYER)
     slot = setup_tools.generate_room(LAB, seed, preset, bridge, warps, player)
     if PROFILE.exists():
         previous = LAB / "runs" / str(time.time_ns())
@@ -281,11 +373,11 @@ def setup_game(dump, seed, preset, bridge, warps, player):
         PROFILE.rename(previous / "profile")
     PROFILE.mkdir()
     mod = PROFILE / "mods/zootr"
-    target = {"name": "kaeporal", "harness": True, "bridge": str(SOCKET), "mod_dir": str(mod)}
+    target = {"name": "kaeporal", "harness": False, "bridge": str(SOCKET), "mod_dir": str(mod)}
     config = {"game": str(dump), "picked": "kaeporal", "targets": [target]}
     target["app"] = str(TOOLS / "builds/default/longshot-game")
     CONFIG.write_text(json.dumps(config))
-    run(ZOOTR, "ap", "open", slot, "--mod-dir", mod, timeout=300)
+    run(PLAYER, "ap", "open", slot, "--mod-dir", mod, timeout=300)
     setup_tools.verify_install(slot, TOOLS)
     setup_tools.trust(PROFILE, builder("mod", "installed"))
     print("Building the test profile", flush=True)
@@ -298,6 +390,7 @@ def setup_game(dump, seed, preset, bridge, warps, player):
     target["app"] = str((folder / "longshot-game").resolve(strict=True))
     CONFIG.write_text(json.dumps(config))
     setup_tools.verify_install(slot, TOOLS)
+    DIAGNOSTICS.write_text(json.dumps({**config, "targets": [{**target, "harness": True}]}))
     (LAB / "slot.apznx").write_bytes(slot.read_bytes())
     print("Profile ready")
 
@@ -305,7 +398,7 @@ def setup_game(dump, seed, preset, bridge, warps, player):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("play", "status", "enter", "stop", "smoke"):
+    for action in ("play", "status", "enter", "stop", "smoke", "escape"):
         commands.add_parser(action)
     commands.add_parser("shot").add_argument("label")
     button = commands.add_parser("press")
@@ -330,20 +423,20 @@ def main():
         command.add_argument("--preset", choices=setup_tools.PRESETS, default="baseline")
         command.add_argument("--bridge", choices=setup_tools.BRIDGES, default=setup_tools.BRIDGES[0])
         command.add_argument("--warps", action="store_true", help="One different warp song per starting inventory")
-    draft.set_defaults(preset="combined")
-    candidate.set_defaults(preset="combined")
+    draft.set_defaults(preset="souls-full")
+    candidate.set_defaults(preset="souls-full")
     args = parser.parse_args()
     os.umask(0o077)
-    if LAB.is_symlink():
+    if LAB.parent.is_symlink() or LAB.is_symlink():
         raise ValueError("The test folder must be a private directory")
-    LAB.mkdir(exist_ok=True, mode=0o700)
+    LAB.mkdir(parents=True, exist_ok=True, mode=0o700)
     if LAB.stat().st_mode & 0o077:
         raise ValueError("The test folder must have mode 0700")
     for folder in (TOOLS, LAB / "home", LAB / "temp"):
         folder.mkdir(exist_ok=True)
-    if any(path.is_symlink() for path in (TOOLS, PROFILE, CONFIG, SOCKET, LAB / "home", LAB / "temp")):
+    if any(path.is_symlink() for path in (TOOLS, PROFILE, CONFIG, DIAGNOSTICS.parent, DIAGNOSTICS, SOCKET, LAB / "home", LAB / "temp")):
         raise ValueError("Use dedicated test paths without symbolic links")
-    if args.action in ("setup", "generate", "play", "smoke"):
+    if args.action in ("setup", "generate", "play", "smoke", "escape"):
         lock = (LAB / "run.lock").open("a")
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if SOCKET.exists():
@@ -379,7 +472,7 @@ def main():
     elif args.action == "setup":
         setup_game(args.dump.resolve(strict=True), args.seed, args.preset, args.bridge, args.warps, args.player)
     else:
-        launch(args.action == "smoke")
+        launch({"smoke": field_test, "escape": escape_test}.get(args.action))
 
 
 if __name__ == "__main__":

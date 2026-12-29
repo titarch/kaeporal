@@ -107,12 +107,13 @@ out of the build until the player accepts them, and zootr-nx needs its patch. Ea
 kaeporal accepts the code again for each new seed. Then `longshot-builder build` builds the game, and
 `longshot-builder play` starts it with the control bridge on.
 
-A save fix also runs while the game runs (`internal/player/fieldfix.go`). A zootr-nx start skips the first arrival in
-Kokiri Forest and, with "Met Zelda", in Hyrule Field. As a result, the field has no music, a fixed sun and its
-first-visit sky, and every map page says "Unavailable right now". Kaeporal reads the game through the bridge every 15
-seconds. When the quest is "Complete" but an arrival left a value unset, kaeporal sets what the arrival sets. After a
-fix, the player goes through a loading zone once, and then the sun moves. Upstream report draft:
-`docs/upstream/zootr-met-zelda-field.md`.
+The official zootr CLI installs slots and connects to AP. From zootr 0.39 onward, Kaeporal uses a separate
+developer CLI built from the same version for live diagnostics and [repairs](docs/host-fixes.md).
+The two configurations point at the same game and bridge. Only the player CLI manages the installed slot.
+
+Some starts skip the first arrival in Kokiri Forest or Hyrule Field, which can stop the clock or hide the map.
+Kaeporal checks the arrival flags every 15 seconds and repairs missing values when the quest is complete.
+The [0.45 trial](docs/update-review-2026-12-29.md) passed with cutscenes skipped and no intervention.
 
 ## The host's tunnel
 
@@ -153,16 +154,17 @@ Pangolin's header auth. It runs `kaeporal serve`: GET and HEAD only, no folder l
 ## Releasing
 
 1. Tag a commit `vX.Y.Z` and push the tag. The `release` workflow tests the code, builds kaeporal for Windows and
-   Linux, and publishes the release with its `SHA256SUMS`.
-2. Check out the tag, then run `just release-versions vX.Y.Z`. For the first release, run
-   `just release-versions vX.Y.Z ""`. The command builds both programs again on this PC with the official Go
-   toolchain, and stops unless they match the release's `SHA256SUMS` byte for byte. It then adds
-   `versions.pins.json` and signs the result into `versions.json` with the host's key.
+   Linux, and publishes the release with its `SHA256SUMS`. It also builds the diagnostics CLI for both platforms
+   and includes the corresponding upstream source archive and license.
+2. Check out the tag and review both diagnostics builds. The signing command takes their hashes from the release.
+   Run `just release-versions vX.Y.Z`, or `just release-versions vX.Y.Z ""` for the first release.
+   The command rebuilds both Go launchers locally and checks that their hashes match the release's `SHA256SUMS`.
+   It combines the release hashes with `versions.pins.json` and signs `versions.json` with the host's key.
 3. Commit `versions.json` and push it. Both kaeporals update themselves at their next start.
 
-To change the Longshot builder or zootr-nx, edit `versions.pins.json` (each download with its SHA-256), then do step 2
-and step 3 again with the current tag. Archipelago needs both players on the same zootr-nx version, and the host's
-room image pins it too (`host/archipelago/Dockerfile`).
+To change the Longshot builder or zootr-nx, edit `versions.pins.json` with the upstream hashes.
+A new zootr version also needs the matching source commit in `tools/build_diagnostics.py` and a new release tag.
+Align the host world in `host/archipelago/Dockerfile`, the [lab](docs/lab.md) and both clients before starting a new room.
 
 `go test ./...` checks that the workflow and the local check use the same Go version and build flags.
 

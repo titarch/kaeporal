@@ -1,30 +1,33 @@
 {
   "longshot": {
-    "version": "v4.2.0",
+    "version": "v4.3.1",
     "assets": {
       "windows": {
-        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.2.0/longshot-builder-v4.2.0-windows-x64.exe",
-        "sha256": "92a8cc095a2854a17392245808d5a2eb46c6cbe5b1c9d2bb7e0b51f07f8ca5d8"
+        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.3.1/longshot-builder-v4.3.1-windows-x64.exe",
+        "sha256": "4991bde8e816eb3ce400eeb344c2d753bf63b2e4a75396a21e3588d107d0eb4a"
       },
       "linux": {
-        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.2.0/longshot-builder-v4.2.0-linux-x64",
-        "sha256": "1ce76de78231287aa2a2604750da34bce41f813d99807b40ead2658bfc7e032c"
+        "url": "https://git.magicbean.dev/MagicBeanDev/Longshot/releases/download/v4.3.1/longshot-builder-v4.3.1-linux-x64",
+        "sha256": "38838335229dc72d589cb488c5241b89840b16e918bc5cfaab7ec64ddbb80508"
       }
     }
   },
   "zootr": {
-    "version": "v0.38.0",
+    "version": "v0.45.0",
     "assets": {
       "windows": {
-        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.38.0/zootr-windows-x86_64.zip",
-        "sha256": "113a97b9177517e3e3c721e6c2186a289e3c2b17c5c550930287b23feb7d464a",
+        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.45.0/zootr-windows-x86_64.zip",
+        "sha256": "94452ea24bf2c11aae949ea5496c3c980152dfdc4597add60760abe10912fb3c",
         "exe": "zootr.exe"
       },
       "linux": {
-        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.38.0/zootr-linux-x86_64.tar.gz",
-        "sha256": "7830a8a85bae10b7aa6f35ee51d703b5fab9d295f81672609bdfa89c7b1e0fd5",
+        "url": "https://github.com/TurtIeSocks/zootr-nx/releases/download/v0.45.0/zootr-linux-x86_64.tar.gz",
+        "sha256": "2db65ca95eb22f243fa9b4b5161dda66fc633bbe764e0e84087ffd8c02ac52ef",
         "exe": "zootr"
       }
     }
+  },
+  "diagnostics": {
+    "version": "v0.45.0"
   }
 }

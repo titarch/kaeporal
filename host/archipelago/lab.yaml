@@ -4,12 +4,12 @@ Ocarina of Time (znx):
   npc_gifts: true
   songs: true
   scrubs: all
-  dungeon_rewards: true
+  dungeon_rewards: anywhere
   boss_hearts: true
   freestanding: true
   scrub_prices: fixed
   scrub_price_fixed: 10
-  open_forest: true
+  open_forest: open
   kakariko_gate: true
   door_of_time: open
   met_zelda: true
@@ -19,9 +19,7 @@ Ocarina of Time (znx):
   rainbow_bridge: six_medallions
   ganons_trials: all_six
   no_tutorials: true
-  skipped_cutscenes:
-  - Skip the Intro
-  - Skip Saria's Greeting
+  skip_cutscenes: true
   menus: true
   quiet_navi: true
   progressive_items: true
@@ -37,8 +35,9 @@ Ocarina of Time (znx):
   fishing_any_size: true
   memory_game_one_round: true
   dampe_first_dig: true
-  keys: rings
-  boss_keys: shuffled
+  keys: anywhere
+  key_rings: 'on'
+  boss_keys: anywhere
   maps_compasses: start
   local_items:
   - Bottom of the Well Key Ring

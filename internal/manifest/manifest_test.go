@@ -92,3 +92,27 @@ func TestCompose(t *testing.T) {
 		t.Error("composed with incomplete pins")
 	}
 }
+
+func TestComposeDiagnostics(t *testing.T) {
+	sum := strings.Repeat("a", 64)
+	asset := Asset{URL: "https://example.org/program", SHA256: sum}
+	tool := Tool{Version: "v0.45.0", Assets: map[string]Asset{"linux": asset, "windows": asset}}
+	pins := Versions{Longshot: tool, Zootr: tool, Diagnostics: &Tool{Version: tool.Version}}
+	sums := map[string]string{"kaeporal-linux-x64": sum, "kaeporal-windows-x64.exe": sum, "zootr-diagnostics-linux-x64": sum}
+	compose := func() (Versions, error) { return Compose(pins, "v0.4.0", "https://example.org/download/", sums, 8) }
+	if _, err := compose(); err == nil {
+		t.Fatal("missing windows helper accepted")
+	}
+	sums["zootr-diagnostics-windows-x64.exe"] = sum
+	v, err := compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Diagnostics.Assets["windows"].URL != "https://example.org/download/v0.4.0/zootr-diagnostics-windows-x64.exe" || v.Diagnostics.Assets["linux"].SHA256 != sum {
+		t.Fatal(v.Diagnostics)
+	}
+	pins.Diagnostics.Version = "v0.38.0"
+	if _, err := compose(); err == nil {
+		t.Fatal("mismatched helper accepted")
+	}
+}

@@ -100,15 +100,21 @@ program, use a path, read or write memory by address, or start a download.
    in one request.
 4. Before the first host fix of a session, kaeporal copies `saves/save` to `backups/<time>/`, through a temporary
    folder, so that a failed copy leaves no folder. It keeps the 10 newest copies. If a copy fails (for example, the game
-   holds a file on Windows), kaeporal tries again after 2 minutes. After 3 failures it applies the fixes without a copy,
-   and tells the guest.
-5. After a `once` fix, kaeporal records its id in `fixes-done.json`. It never applies that id again in this game.
+   holds a file on Windows), kaeporal tries again after 2 minutes. It tells the guest after 3 failures and keeps
+   waiting until the backup includes a nonempty `progress.sav`.
+5. Kaeporal records each `once` id in `fixes-done.json`. For gifts and teleports, it records the id before acting.
+   If recording fails, the action waits. If the game rejects an action after recording, check the guest's state
+   before issuing a new id.
 6. Kaeporal shows the note of each fix that it applies, and writes it in the log.
 
 The field fix uses the same rules. Its repairs are rules that kaeporal carries, with `once: false`. Another built-in
 rule sets the `IsVisitLocation` flag of the area where Link is. The game sets it on a normal arrival, but a shuffled door
 (dungeon shuffle) does not, and then the map page of the area shows "???". A host fix can add
 more rules without a new release.
+
+With the 0.45 tools and both fixes and status sharing enabled, the launcher also reports two symptoms to the host.
+It can flag Darunia dancing without the reward scene and a possible King Zora regression after diving.
+Verify the location on AP and check the passage in game before intervening. The warnings never grant items or change quest steps.
 
 Gifts become `give` fixes. `just give` publishes one.
 

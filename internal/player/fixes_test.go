@@ -128,7 +128,7 @@ func TestBackup(t *testing.T) {
 	}
 }
 
-func TestSaveCopiesGiveUp(t *testing.T) {
+func TestSaveCopiesWaitForProgress(t *testing.T) {
 	r := &runner{Options: Options{Out: io.Discard}, log: mustTemp(t)}
 	var c saveCopies
 	t0 := time.Now()
@@ -137,8 +137,26 @@ func TestSaveCopiesGiveUp(t *testing.T) {
 		t.Error("fixes ran without a copy, or retried before copyWait")
 	}
 	c.ready(r, missing, t.TempDir(), t0.Add(copyWait))
-	if !c.ready(r, missing, t.TempDir(), t0.Add(2*copyWait)) || !c.gaveUp {
-		t.Errorf("did not give up after %d failures: %+v", copyTries, c)
+	if c.ready(r, missing, t.TempDir(), t0.Add(2*copyWait)) {
+		t.Fatal("host changes without a backup")
+	}
+	if err := os.MkdirAll(missing, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if c.ready(r, missing, t.TempDir(), t0.Add(3*copyWait)) {
+		t.Fatal("accepted empty save")
+	}
+	if err := os.WriteFile(filepath.Join(missing, "progress.sav"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if c.ready(r, missing, t.TempDir(), t0.Add(4*copyWait)) {
+		t.Fatal("accepted zero-byte progress")
+	}
+	if err := os.WriteFile(filepath.Join(missing, "progress.sav"), []byte("save"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !c.ready(r, missing, t.TempDir(), t0.Add(5*copyWait)) {
+		t.Fatal("did not resume after successful copy")
 	}
 }
 
@@ -165,5 +183,22 @@ func TestTail(t *testing.T) {
 func TestAtMostOnce(t *testing.T) {
 	if atMostOnce(room.Fix{Do: []room.Step{{Op: "set"}}}) || !atMostOnce(room.Fix{Do: []room.Step{{Op: "set"}, {Op: "give"}}}) {
 		t.Error("give and teleport only")
+	}
+}
+
+func TestQuestWarnings(t *testing.T) {
+	values := map[string]string{"HavePlayedEvent.Dm_Goron_0025": "true", "HavePlayedEvent.Dm_Goron_0030": "false", "Step_Get_StoneOfFire": "Complete",
+		"HavePlayedEvent.Dm_Zora_0000": "true", "HavePlayedEvent.Dm_Zora_0010": "true", "MiniGame_Diving_Cleared": "true", "Step_Get_StoneOfWater": "Step05"}
+	if len(questWarnings(values)) != 2 {
+		t.Fatal("missed game-three symptoms")
+	}
+	delete(values, "HavePlayedEvent.Dm_Goron_0030")
+	values["Step_Get_StoneOfWater"] = "Step07"
+	if len(questWarnings(values)) != 0 {
+		t.Fatal("warned on incomplete evidence or recovered quest")
+	}
+	values["HavePlayedEvent.Dm_Goron_0030"] = "true"
+	if len(questWarnings(values)) != 0 {
+		t.Fatal("warned on completed reward")
 	}
 }

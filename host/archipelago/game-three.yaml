@@ -1,5 +1,5 @@
 # Overlays for the two-player lab preset. Use "just lab generate" to expand them.
-# Keep the story, music scenes and six trials. Skip repeated interruptions.
+# Game three settings adapted for 0.45. Market is the six-door experiment.
 shared:
   bunny_hood_speed: 120
   one_tap_songs: true
@@ -9,9 +9,6 @@ shared:
   biggoron_no_clock: true
   owl_always_flies: true
   day_skulltulas: true
-  skipped_cutscenes:
-    - Skip Kaepora Gaebora
-    - Skip Area Intros
   # The lab baseline leaves these in the pool to reproduce the cell bug.
   exclude_locations:
     - Fire Temple 1F Big Lava Room Lower Open Door Chest
@@ -34,6 +31,36 @@ presets:
     merchant_prices: fixed
     merchant_price_fixed: 10
     full_wallets: true
+  market: &market
+    <<: *shops
+    shuffle_interior_entrances: true
+    entrance_hints: 10
+    king_zora_moved: true
+  souls: &souls
+    <<: &mixed
+      <<: *market
+      mixed_entrance_pools: true
+      shuffle_warp_songs: true
+      shuffle_owl_drops: true
+      both_ages: [Hookshot, Longshot, Boomerang]
+      barren_hints: 5
+      dampes_diary: true
+      enemy_drops: as_needed
+      breakable_drops: as_needed
+    shuffle_boss_souls: true
+    rainbow_bridge: custom
+    bridge_goal: 6 of bosses
+    ganons_boss_key: custom
+    ganons_boss_key_goal: 6 of rewards
+  souls-full:
+    <<: *souls
+    shuffle_grotto_entrances: true
+    shuffle_boss_entrances: 'on'
+  hunt:
+    <<: *mixed
+    win_condition: triforce_hunt
+    triforce_pieces: 30
+    triforce_pieces_needed: 20
   combined:
     <<: *shops
     shuffle_boss_entrances: 'on'

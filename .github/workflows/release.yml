@@ -9,6 +9,30 @@ permissions:
   contents: read
 
 jobs:
+  diagnostics:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            asset: zootr-diagnostics-linux-x64
+            extra: --archive
+          - runner: windows-2025
+            asset: zootr-diagnostics-windows-x64.exe
+            extra: ""
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the pinned developer CLI
+        run: python tools/build_diagnostics.py --output dist/${{ matrix.asset }} ${{ matrix.extra }}
+      - if: ${{ !env.ACT }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/
+          if-no-files-found: error
+
   build:
     runs-on: ubuntu-24.04
     steps:
@@ -35,7 +59,6 @@ jobs:
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
               -ldflags "-s -w -X main.version=$version" -o "dist/$out" ./cmd/kaeporal
           done
-          (cd dist && sha256sum kaeporal-* > SHA256SUMS && cat SHA256SUMS)
       # (act's local artifact server cannot take this version's uploads: skipped there)
       - if: ${{ !env.ACT }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -46,15 +69,17 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, diagnostics]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
           path: dist
+          merge-multiple: true
+      - name: Checksum the launcher, diagnostics and source
+        run: cd dist && sha256sum kaeporal-* zootr-diagnostics-* > SHA256SUMS && cat SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

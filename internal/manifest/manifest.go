@@ -33,11 +33,12 @@ type Tool struct {
 
 // Versions is versions.json.
 type Versions struct {
-	Version  int  `json:"version"`
-	Serial   int  `json:"serial"`
-	Kaeporal Tool `json:"kaeporal"`
-	Longshot Tool `json:"longshot"`
-	Zootr    Tool `json:"zootr"`
+	Version     int   `json:"version"`
+	Serial      int   `json:"serial"`
+	Kaeporal    Tool  `json:"kaeporal"`
+	Longshot    Tool  `json:"longshot"`
+	Zootr       Tool  `json:"zootr"`
+	Diagnostics *Tool `json:"diagnostics,omitempty"`
 }
 
 // For returns the tool's asset for goos.
@@ -103,6 +104,18 @@ func Compose(pins Versions, tag, base string, sums map[string]string, serial int
 			return v, fmt.Errorf("SHA256SUMS has no %s", name)
 		}
 		v.Kaeporal.Assets[goos] = Asset{URL: strings.TrimRight(base, "/") + "/" + tag + "/" + name, SHA256: sum}
+	}
+	if pins.Diagnostics != nil {
+		if pins.Diagnostics.Version != pins.Zootr.Version {
+			return v, fmt.Errorf("diagnostics version must match zootr")
+		}
+		v.Diagnostics = &Tool{Version: pins.Zootr.Version, Assets: map[string]Asset{}}
+		for os, name := range map[string]string{"windows": "zootr-diagnostics-windows-x64.exe", "linux": "zootr-diagnostics-linux-x64"} {
+			if len(sums[name]) != 64 {
+				return v, fmt.Errorf("SHA256SUMS has no %s", name)
+			}
+			v.Diagnostics.Assets[os] = Asset{URL: strings.TrimRight(base, "/") + "/" + tag + "/" + name, SHA256: sums[name]}
+		}
 	}
 	for name, t := range map[string]Tool{"longshot": v.Longshot, "zootr": v.Zootr} {
 		for _, goos := range []string{"windows", "linux"} {

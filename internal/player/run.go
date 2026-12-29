@@ -53,6 +53,7 @@ type runner struct {
 	mu    sync.Mutex
 	notes []string
 
+	splitCLI   bool
 	game       string // the game program, as the builder names its folder
 	unlock     func()
 	invite     invite.Invite
@@ -143,6 +144,9 @@ func Run(ctx context.Context, o Options) (err error) {
 	if act.Zootr != v.Zootr.Version {
 		return fmt.Errorf("the host made this game with zootr %s but versions.json names %s: the host must align them", act.Zootr, v.Zootr.Version)
 	}
+	if err := r.prepareDiagnostics(ctx, v); err != nil {
+		return err
+	}
 	builderSrc, longshot := os.Getenv("KAEPORAL_BUILDER"), v.Longshot.Version
 	if builderSrc != "" {
 		longshot = "override:" + builderSrc
@@ -181,7 +185,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := r.zootrConfig(cfg, act.Zootr); err != nil {
 		return err
 	}
-	if !p.Slot && usesHarness(act.Zootr) {
+	if !p.Slot && checksHistory(act.Zootr) {
 		if err := l.checkInstalled(act, cfg.Invite.Player); err != nil {
 			r.say("refreshing the installed slot (%v)", err)
 			p.Slot, p.Update = true, !p.Build
@@ -191,7 +195,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		if err := r.slot(ctx, cfg, act); err != nil {
 			return err
 		}
-		if usesHarness(act.Zootr) {
+		if checksHistory(act.Zootr) {
 			if err := l.checkInstalled(act, cfg.Invite.Player); err != nil {
 				return fmt.Errorf("checking the new zootr install: %w", err)
 			}
@@ -228,7 +232,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err := r.zootrConfig(cfg, act.Zootr); err != nil {
 		return err
 	}
-	if usesHarness(act.Zootr) {
+	if checksHistory(act.Zootr) {
 		if err := l.checkInstalled(act, cfg.Invite.Player); err != nil {
 			return fmt.Errorf("checking the installed slot before launch: %w", err)
 		}
@@ -414,7 +418,11 @@ func archiveExt(url string) string {
 	return ""
 }
 
-func usesHarness(version string) bool { return !newer("v0.36.0", version) }
+func checksHistory(version string) bool { return !newer("v0.36.0", version) }
+
+// Only the developer build reads harness targets. Starting at 0.39 the
+// released CLI omits developer commands and reads player targets again.
+func splitCLI(version string) bool { return !newer("v0.39.0", version) }
 
 func (r *runner) zootrConfig(cfg Config, version string) error {
 	l := r.Layout
@@ -423,15 +431,18 @@ func (r *runner) zootrConfig(cfg Config, version string) error {
 		app = filepath.Join(l.Version(), "builds", "default", exe("longshot-game")) // (not built yet: rewritten after the build)
 	}
 	target := map[string]any{"name": "kaeporal", "app": app, "mod_dir": l.SeedMod(), "bridge": l.Bridge()}
-	// Since 0.36, ap open only registers an installed seed for a harness target.
-	if usesHarness(version) {
-		target["harness"] = true
+	write := func(path string, harness bool) error {
+		target["harness"] = harness
+		return writeJSON(path, map[string]any{
+			"game": cfg.Dump, "picked": "kaeporal", "targets": []map[string]any{target},
+		})
 	}
-	return writeJSON(l.ZootrConfig(), map[string]any{
-		"game":    cfg.Dump,
-		"picked":  "kaeporal",
-		"targets": []map[string]any{target},
-	})
+	if splitCLI(version) {
+		if err := write(l.DiagnosticsConfig(), true); err != nil {
+			return err
+		}
+	}
+	return write(l.ZootrConfig(), checksHistory(version) && !splitCLI(version))
 }
 
 func (r *runner) slot(ctx context.Context, cfg Config, a room.Active) error {

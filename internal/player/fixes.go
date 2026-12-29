@@ -147,6 +147,23 @@ func (r *runner) readValues(ctx context.Context, ns []string) (map[string]string
 	return liveValues(out)
 }
 
+// These symptoms warrant a check against the server. They never authorize a grant or quest change.
+var questReads = []string{
+	"HavePlayedEvent.Dm_Goron_0025", "HavePlayedEvent.Dm_Goron_0030", "Step_Get_StoneOfFire",
+	"HavePlayedEvent.Dm_Zora_0000", "HavePlayedEvent.Dm_Zora_0010", "MiniGame_Diving_Cleared", "Step_Get_StoneOfWater",
+}
+
+func questWarnings(v map[string]string) []string {
+	var warnings []string
+	if v["Step_Get_StoneOfFire"] == "Complete" && v["HavePlayedEvent.Dm_Goron_0025"] == "true" && v["HavePlayedEvent.Dm_Goron_0030"] == "false" {
+		warnings = append(warnings, "Darunia danced without the reward scene. Check GC Darunias Joy on the server.")
+	}
+	if v["Step_Get_StoneOfWater"] == "Step05" && v["MiniGame_Diving_Cleared"] == "true" && v["HavePlayedEvent.Dm_Zora_0000"] == "true" && v["HavePlayedEvent.Dm_Zora_0010"] == "true" {
+		warnings = append(warnings, "King Zora may be blocking the passage again after diving. Check the passage before any repair.")
+	}
+	return warnings
+}
+
 // fixes is the session's fix loop (docs/host-fixes.md): every 15 s it reads the host's signed fixes (with the
 // player's yes), applies the built-in rules and the host's fixes whose conditions hold, and every 30 s sends a status
 // (with the player's yes to logs).
@@ -190,14 +207,26 @@ func (r *runner) fixes(ctx context.Context, game string) {
 		if !now.Before(host.expires) {
 			host = hostFile{} // (also a file kept from an earlier tick: it stops at its date)
 		}
-		state, _ := r.zootr(ctx, "dev", "state")
+		state, stateErr := r.zootr(ctx, "dev", "state")
+		if stateErr != nil {
+			report(fmt.Sprintf("state: %v: %s", stateErr, state))
+			state = nil
+		}
 		st.State = strings.TrimSpace(string(state))
 		all := append(append([]room.Fix(nil), builtinFixes...), host.Fixes...)
 		visit, hasVisit := visitFix(state)
 		if hasVisit {
 			all = append(all, visit)
 		}
-		values, errs, err := r.readValues(ctx, names(all, host.Reads))
+		reads := host.Reads
+		monitorQuests := r.splitCLI && r.hostFixes && r.sendStatus && inPlay(state)
+		if monitorQuests {
+			reads = append(slices.Clone(reads), questReads...)
+		}
+		values, errs, err := r.readValues(ctx, names(all, reads))
+		if monitorQuests && err == nil {
+			st.Errors = append(st.Errors, questWarnings(values)...)
+		}
 		for _, e := range errs {
 			// (an area with no visit flag: nothing to set)
 			if !hasVisit || !strings.HasPrefix(e, visit.When[0].Name+":") {
@@ -217,20 +246,26 @@ func (r *runner) fixes(ctx context.Context, game string) {
 					if f.ID > 0 && !copies.ready(r, filepath.Join(l.Saves(), "save"), l.Backups(), now) {
 						break
 					}
-					record := func() {
+					record := func() bool {
 						d.IDs = append(d.IDs, f.ID)
 						if err := writeJSON(l.FixesDone(), d); err != nil {
 							r.note("fix %d: not saved as done: %v", f.ID, err)
+							d.IDs = d.IDs[:len(d.IDs)-1]
+							return false
 						}
+						return true
 					}
 					// a give or teleport cut short must not run twice: done first, at most once. So only with Link free
 					// right now: an earlier fix's teleport plays a scene, and zootr then refuses the give.
 					early := f.Once && f.ID > 0 && atMostOnce(f)
 					if early {
-						if now, _ := r.zootr(ctx, "dev", "state"); !inPlay(now) {
+						if now, err := r.zootr(ctx, "dev", "state"); err != nil || !inPlay(now) {
 							break
 						}
-						record()
+						if !record() {
+							st.Errors = append(st.Errors, fmt.Sprintf("fix %d deferred until it can be recorded", f.ID))
+							break
+						}
 					}
 					if err := r.apply(ctx, f); err != nil {
 						report(fmt.Sprintf("fix %d: %v", f.ID, err))
@@ -317,21 +352,21 @@ func (r *runner) apply(ctx context.Context, f room.Fix) error {
 }
 
 // saveCopies: one save copy before the session's first host fix. A failed copy (Windows: the game holds a file) waits
-// copyWait; after copyTries failures the fixes go on without one, said once.
+// copyWait. Never apply host changes without a recoverable save.
 type saveCopies struct {
-	done, gaveUp bool
-	fails        int
-	next         time.Time
+	done  bool
+	fails int
+	next  time.Time
 }
 
 const (
 	copyWait  = 2 * time.Minute
-	copyTries = 3
+	warnAfter = 3
 )
 
 // ready says whether host fixes may run now, making the copy first when one is due.
 func (c *saveCopies) ready(r *runner, save, backups string, now time.Time) bool {
-	if c.done || c.gaveUp {
+	if c.done {
 		return true
 	}
 	if now.Before(c.next) {
@@ -344,10 +379,8 @@ func (c *saveCopies) ready(r *runner, save, backups string, now time.Time) bool 
 	}
 	c.fails++
 	r.note("fixes: save copy %d failed: %v", c.fails, err)
-	if c.fails >= copyTries {
-		c.gaveUp = true
-		r.say("could not copy your save before the host's fixes (%v): they apply without a copy", err)
-		return true
+	if c.fails == warnAfter {
+		r.say("host fixes paused until a save can be backed up (%v)", err)
 	}
 	c.next = now.Add(copyWait)
 	return false
@@ -359,6 +392,7 @@ func backup(save, backups string, now time.Time) error {
 	name := now.UTC().Format("20060102-150405")
 	dst, tmp := filepath.Join(backups, name), filepath.Join(backups, name+".tmp")
 	os.RemoveAll(tmp)
+	copiedProgress := false
 	err := filepath.WalkDir(save, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -371,8 +405,21 @@ func backup(save, backups string, now time.Time) error {
 		if !d.Type().IsRegular() || strings.HasSuffix(p, ".lock") {
 			return nil
 		}
-		return copyFile(p, out)
+		if err := copyFile(p, out); err != nil {
+			return err
+		}
+		if d.Name() == "progress.sav" {
+			info, err := os.Stat(out)
+			if err != nil {
+				return err
+			}
+			copiedProgress = copiedProgress || info.Size() > 0
+		}
+		return nil
 	})
+	if err == nil && !copiedProgress {
+		err = errors.New("no saved progress yet")
+	}
 	if err == nil {
 		err = os.Rename(tmp, dst)
 	}
